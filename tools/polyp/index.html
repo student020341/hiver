@@ -38,9 +38,13 @@
         <div class="row-grid cols-5">
           <button id="btn-new" type="button" title="Start empty model">New</button>
           <button id="btn-preset" type="button" title="Load drone preset">Drone</button>
-          <button id="btn-open" type="button" title="Open JSON file">Open</button>
-          <button id="btn-save" type="button" title="Save JSON (Ctrl+S)">Save</button>
-          <button id="btn-save-as" type="button" title="Save JSON as new file">As…</button>
+          <button id="btn-open" type="button" title="Open browser Library (W › L)">Load</button>
+          <button id="btn-save" type="button" title="Save to browser Library (Ctrl+S)">Save</button>
+          <button id="btn-save-as" type="button" title="Save new copy to browser Library (Ctrl+Shift+S)">Save+</button>
+        </div>
+        <div class="row-grid cols-2">
+          <button id="btn-import" type="button" title="Import JSON file from disk">Import</button>
+          <button id="btn-export" type="button" title="Export JSON file to disk">Export</button>
         </div>
         <div class="row-grid cols-2">
           <button id="btn-undo" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
@@ -56,12 +60,13 @@
           <button data-tool="rotate" type="button" title="Axis-locked 3D Rotate gizmo">Rotate</button>
           <button data-tool="vertex" type="button">Vertex</button>
           <button data-tool="stitch" type="button">Stitch</button>
+          <button data-tool="poke" type="button" title="Split triangle into 3 with center vertex">Poke</button>
+          <button data-tool="split" type="button" title="Split edge at midpoint (exact 1→2 cut)">Split</button>
           <button data-tool="paint" type="button">Paint</button>
-        </div>
-        <div class="row-grid cols-2">
+          <button id="btn-snap-vert" type="button" title="Vertex-to-vertex part snap (V)">Snap (V)</button>
           <button id="btn-pick-part" type="button" title="One-shot part picker / deselect (Q)">Pick (Q)</button>
-          <button id="btn-toggle-gizmo" type="button" class="active" title="Toggle 3D axis gizmo overlay">Gizmo: On</button>
         </div>
+        <button id="btn-toggle-gizmo" type="button" class="wide active" title="Toggle 3D axis gizmo overlay">Gizmo: On</button>
       </section>
 
       <section class="rail-group">
@@ -91,7 +96,10 @@
           <button id="btn-palette" type="button" title="Search actions (Space or Ctrl+Space)">Actions <kbd>Space</kbd></button>
           <button id="btn-hide-ui" type="button" title="Hide all editor UI (H)">Hide UI <kbd>H</kbd></button>
         </div>
-        <button id="btn-settings" type="button" class="wide" title="Settings &amp; Keybindings (Ctrl+,)">Settings &amp; Keys <kbd>Ctrl+,</kbd></button>
+        <div class="row-grid cols-2">
+          <button id="btn-clean-shot" type="button" title="Clean screenshot mode — hides UI, grid, wire, dots &amp; gizmos (Shift+H)">Shot <kbd>⇧H</kbd></button>
+          <button id="btn-settings" type="button" title="Settings &amp; Keybindings (Ctrl+,)">Settings <kbd>Ctrl+,</kbd></button>
+        </div>
       </section>
     </div>
 
@@ -108,6 +116,7 @@
     <button data-cam="side" type="button" title="Side (+X) view">Side</button>
     <button data-cam="top" type="button" title="Top (+Y) view">Top</button>
     <button data-cam="center" type="button" title="Recenter orbit target on origin">Center</button>
+    <button id="btn-ortho" type="button" title="Toggle Orthographic / Perspective projection">Persp</button>
   </div>
 
   <!-- Viewport stats HUD -->
@@ -125,8 +134,9 @@
   <!-- Source nodes reparented into floating windows by WindowManager -->
   <div id="window-templates" class="hidden">
     <div id="win-parts" class="win-content">
-      <div class="row-grid cols-3">
+      <div class="row-grid cols-4">
         <button id="btn-add-part" type="button" title="Add empty part">+ Part</button>
+        <button id="btn-dup-part" type="button" title="Duplicate active part">Dup</button>
         <button id="btn-mirror-part" type="button" title="Clone part mirrored across X=0">Mirror</button>
         <button id="btn-del-part" type="button" title="Delete active part and its faces">Del</button>
       </div>
@@ -162,10 +172,28 @@
         <button id="btn-move-yp" type="button">+Y</button>
         <button id="btn-move-zp" type="button">+Z</button>
       </div>
+      <div class="sub-label">Part position (moves mesh + pivot)</div>
+      <div class="xyz-row">
+        <label>Pos X <input id="pos-x" type="number" step="0.05" /></label>
+        <label>Pos Y <input id="pos-y" type="number" step="0.05" /></label>
+        <label>Pos Z <input id="pos-z" type="number" step="0.05" /></label>
+      </div>
+      <div class="sub-label">Pivot only (local origin)</div>
       <div class="xyz-row">
         <label>Piv X <input id="piv-x" type="number" step="0.05" /></label>
         <label>Piv Y <input id="piv-y" type="number" step="0.05" /></label>
         <label>Piv Z <input id="piv-z" type="number" step="0.05" /></label>
+      </div>
+      <div class="sub-label">Size (exact W × H × D)</div>
+      <div class="xyz-row">
+        <label>W (X) <input id="size-x" type="number" min="0.05" step="0.1" /></label>
+        <label>H (Y) <input id="size-y" type="number" min="0.05" step="0.1" /></label>
+        <label>D (Z) <input id="size-z" type="number" min="0.05" step="0.1" /></label>
+      </div>
+      <div class="row-grid cols-3">
+        <button id="btn-ground-part" type="button" title="Drop lowest vertex flush to Y=0">Ground</button>
+        <button id="btn-center-x" type="button" title="Center part on X=0">Ctr X</button>
+        <button id="btn-center-z" type="button" title="Center part on Z=0">Ctr Z</button>
       </div>
       <div class="sub-label">Scale (part around pivot)</div>
       <div class="row-grid cols-4 scale-grid">
@@ -187,6 +215,11 @@
         <button id="btn-rot-yp" type="button">+Y°</button>
         <button id="btn-rot-zp" type="button">+Z°</button>
       </div>
+      <div class="xyz-row">
+        <label>Rot X° <input id="rot-x" type="number" step="5" placeholder="0" /></label>
+        <label>Rot Y° <input id="rot-y" type="number" step="5" placeholder="0" /></label>
+        <label>Rot Z° <input id="rot-z" type="number" step="5" placeholder="0" /></label>
+      </div>
     </div>
 
     <div id="win-geometry" class="win-content">
@@ -199,6 +232,13 @@
       <div class="section-head">
         <span class="muted">Vertices (Shift+Click multi)</span>
         <span id="vert-info" class="muted">none</span>
+      </div>
+      <div class="inline-field">
+        <span>Coords</span>
+        <div class="seg-group" id="coord-space-buttons">
+          <button data-space="global" type="button" class="active">Global</button>
+          <button data-space="local" type="button" title="Show &amp; edit vertices relative to active part pivot">Local</button>
+        </div>
       </div>
       <div class="row-grid cols-3">
         <button id="btn-add-vert" type="button">+ Vert</button>
@@ -220,6 +260,12 @@
         <button data-vscale="x:1.25" type="button" disabled>X+</button>
         <button data-vscale="y:1.25" type="button" disabled>Y+</button>
         <button data-vscale="z:1.25" type="button" disabled>Z+</button>
+      </div>
+      <div class="sub-label">Align selected vertices to plane</div>
+      <div class="row-grid cols-3" id="vert-align-buttons">
+        <button data-valign="x" type="button" disabled>Align X</button>
+        <button data-valign="y" type="button" disabled>Align Y</button>
+        <button data-valign="z" type="button" disabled>Align Z</button>
       </div>
       <div class="inline-field">
         <span>Snap</span>
@@ -301,8 +347,8 @@
     <div id="win-display" class="win-content">
       <div class="row-grid cols-3" id="light-buttons">
         <button data-light="0" type="button">Unlit</button>
-        <button data-light="1" type="button" class="active">Game</button>
-        <button data-light="2" type="button">Bounce</button>
+        <button data-light="1" type="button">Game</button>
+        <button data-light="2" type="button" class="active">Bounce</button>
       </div>
       <div class="toggles">
         <label><input id="chk-grid" type="checkbox" checked /> Grid</label>
@@ -318,6 +364,17 @@
           <option value="16:1">±16 (1.0 step)</option>
         </select>
       </div>
+      <div class="sub-label">Reference model (visible in edit modes)</div>
+      <div class="row-grid cols-3">
+        <button id="btn-ref-off" type="button" class="active">Off</button>
+        <button id="btn-ref-drone" type="button">Drone</button>
+        <button id="btn-ref-open" type="button">JSON…</button>
+      </div>
+      <label class="slider-row">
+        <span>Ref X</span>
+        <input id="ref-offset-x" type="range" min="-2.5" max="2.5" step="0.1" value="1.5" />
+        <span id="ref-offset-x-val">1.5</span>
+      </label>
     </div>
 
     <div id="win-library" class="win-content">
@@ -326,7 +383,7 @@
         <button id="btn-lib-save-copy" type="button" title="Save as a new browser library entry">Save Copy</button>
       </div>
       <div id="lib-list" class="lib-list"></div>
-      <p class="hint">Stored in browser IndexedDB — separate from File Open/Save JSON.</p>
+      <p class="hint">Browser IndexedDB — default Save/Load (Ctrl+S). Use Import/Export for JSON files.</p>
     </div>
   </div>
 

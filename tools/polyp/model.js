@@ -147,6 +147,142 @@ export function assignTriangleToPart(model, triIdx, partId) {
   return true;
 }
 
+// Compute axis-aligned bounding box for a part's vertices, or null if empty.
+export function getPartBounds(model, partId) {
+  const verts = getPartVertexIndices(model, partId);
+  if (verts.length === 0) return null;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const i of verts) {
+    const v = model.vertices[i];
+    if (v[0] < min[0]) min[0] = v[0];
+    if (v[1] < min[1]) min[1] = v[1];
+    if (v[2] < min[2]) min[2] = v[2];
+    if (v[0] > max[0]) max[0] = v[0];
+    if (v[1] > max[1]) max[1] = v[1];
+    if (v[2] > max[2]) max[2] = v[2];
+  }
+  return {
+    min,
+    max,
+    size: [roundNum(max[0] - min[0]), roundNum(max[1] - min[1]), roundNum(max[2] - min[2])],
+    center: [roundNum((min[0] + max[0]) * 0.5), roundNum((min[1] + max[1]) * 0.5), roundNum((min[2] + max[2]) * 0.5)],
+  };
+}
+
+// Scale a part along one axis ('x' | 'y' | 'z') around its bounding center to hit targetSize exactly.
+export function setPartSize(model, partId, axis, targetSize) {
+  const bounds = getPartBounds(model, partId);
+  if (!bounds || !Number.isFinite(targetSize) || targetSize <= 0) return false;
+  const idx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+  const curSize = bounds.max[idx] - bounds.min[idx];
+  if (curSize <= 1e-5) return false;
+  const factor = targetSize / curSize;
+  const center = bounds.center[idx];
+  for (const i of getPartVertexIndices(model, partId)) {
+    const v = model.vertices[i];
+    v[idx] = roundNum(center + (v[idx] - center) * factor);
+  }
+  return true;
+}
+
+// Shift a part and its pivot vertically so its lowest vertex sits flush on Y=0.
+export function groundPart(model, partId) {
+  const bounds = getPartBounds(model, partId);
+  if (!bounds) return false;
+  const dy = -bounds.min[1];
+  if (Math.abs(dy) < 1e-5) return false;
+  movePart(model, partId, [0, dy, 0], 'part');
+  return true;
+}
+
+// Shift a part and its pivot so its bounding center sits at 0 along axis ('x' | 'z').
+export function centerPartAxis(model, partId, axis = 'x') {
+  const bounds = getPartBounds(model, partId);
+  if (!bounds) return false;
+  const idx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+  const delta = [0, 0, 0];
+  delta[idx] = -bounds.center[idx];
+  if (Math.abs(delta[idx]) < 1e-5) return false;
+  movePart(model, partId, delta, 'part');
+  return true;
+}
+
+// Snap a group of vertices to their shared average coordinate along 'x', 'y', or 'z'.
+export function alignVertices(model, vertIndices, axis) {
+  if (!vertIndices || vertIndices.length < 2) return 0;
+  const idx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+  let sum = 0;
+  let count = 0;
+  for (const i of vertIndices) {
+    const v = model.vertices[i];
+    if (!v) continue;
+    sum += v[idx];
+    count++;
+  }
+  if (count === 0) return 0;
+  const avg = roundNum(sum / count);
+  for (const i of vertIndices) {
+    const v = model.vertices[i];
+    if (v) v[idx] = avg;
+  }
+  return count;
+}
+
+// Non-mirrored duplicate of a part (ideal for pillars, treads, crates, and repeated segments).
+export function duplicatePart(model, partId, offset = [0.5, 0, 0]) {
+  if (model.parts.length >= MAX_PARTS) return null;
+  const src = model.parts.find((p) => p.id === partId);
+  if (!src) return null;
+
+  const cloned = addPart(
+    model,
+    `${src.name}_copy`,
+    [roundNum(src.pivot[0] + offset[0]), roundNum(src.pivot[1] + offset[1]), roundNum(src.pivot[2] + offset[2])],
+    src.parent,
+    { ...src.motion }
+  );
+  if (!cloned) return null;
+
+  const remap = new Map();
+  const srcTris = model.triangles.filter((t) => t[4] === partId);
+  for (const [a, b, c, colorIdx, , emissive] of srcTris) {
+    for (const vi of [a, b, c]) {
+      if (!remap.has(vi)) {
+        const v = model.vertices[vi];
+        remap.set(vi, model.vertices.length);
+        model.vertices.push([
+          roundNum(v[0] + offset[0]),
+          roundNum(v[1] + offset[1]),
+          roundNum(v[2] + offset[2]),
+        ]);
+      }
+    }
+    model.triangles.push([remap.get(a), remap.get(b), remap.get(c), colorIdx, cloned.id, emissive]);
+  }
+  return cloned;
+}
+
+// Build a faint translucent vertex buffer for a side-by-side or overlay reference model.
+// Uses partSlot 0 with cool desaturated tint so it never interferes with active editing.
+export function buildReferenceGeometry(refModel, offsetX = 0) {
+  if (!refModel || !refModel.triangles || refModel.triangles.length === 0) {
+    return { data: new Float32Array(0), count: 0 };
+  }
+  const out = [];
+  for (const [a, b, c, colorIdx] of refModel.triangles) {
+    const base = refModel.palette[colorIdx] || [0.7, 0.85, 0.95, 1];
+    const r = base[0] * 0.45 + 0.35;
+    const g = base[1] * 0.45 + 0.42;
+    const bl = base[2] * 0.45 + 0.48;
+    for (const vi of [a, b, c]) {
+      const p = refModel.vertices[vi];
+      out.push(p[0] + offsetX, p[1], p[2], r, g, bl, 0.24, 0.0, 0.0);
+    }
+  }
+  return { data: new Float32Array(out), count: out.length / 9 };
+}
+
 // Clone a part mirrored across X=0 (negating X, flipping winding, offsetting swing phase by PI).
 export function mirrorDuplicatePart(model, partId) {
   if (model.parts.length >= MAX_PARTS) return null;
@@ -534,15 +670,132 @@ export function findMirrorVertex(model, index, eps = 0.005) {
   return -1;
 }
 
-// Expand indexed mesh data into split opaque/translucent vertex buffers plus wireframe edges.
+// Split every triangle sharing undirected edge (u, v) at its midpoint, preserving CCW winding.
+// Returns the new midpoint vertex index (or -1 if no triangles share that edge).
+export function splitEdge(model, u, v, mirror = false) {
+  function splitSingleEdge(ea, eb, midPos) {
+    const hits = [];
+    for (let i = 0; i < model.triangles.length; i++) {
+      const t = model.triangles[i];
+      const hasA = t[0] === ea || t[1] === ea || t[2] === ea;
+      const hasB = t[0] === eb || t[1] === eb || t[2] === eb;
+      if (hasA && hasB) hits.push(i);
+    }
+    if (hits.length === 0) return -1;
+
+    const midIdx = model.vertices.length;
+    model.vertices.push([roundNum(midPos[0]), roundNum(midPos[1]), roundNum(midPos[2])]);
+
+    // Replace from highest index down so array splicing doesn't shift earlier hit indices.
+    for (let h = hits.length - 1; h >= 0; h--) {
+      const ti = hits[h];
+      const [a, b, c, colorIdx, partId, emissive] = model.triangles[ti];
+      const edgeAB = (a === ea && b === eb) || (a === eb && b === ea);
+      const edgeBC = (b === ea && c === eb) || (b === eb && c === ea);
+      let pair;
+      if (edgeAB) {
+        pair = [[a, midIdx, c, colorIdx, partId, emissive], [midIdx, b, c, colorIdx, partId, emissive]];
+      } else if (edgeBC) {
+        pair = [[b, midIdx, a, colorIdx, partId, emissive], [midIdx, c, a, colorIdx, partId, emissive]];
+      } else {
+        pair = [[c, midIdx, b, colorIdx, partId, emissive], [midIdx, a, b, colorIdx, partId, emissive]];
+      }
+      model.triangles.splice(ti, 1, pair[0], pair[1]);
+    }
+    return midIdx;
+  }
+
+  const vu = model.vertices[u];
+  const vv = model.vertices[v];
+  if (!vu || !vv) return -1;
+
+  const mid = [
+    (vu[0] + vv[0]) * 0.5,
+    (vu[1] + vv[1]) * 0.5,
+    (vu[2] + vv[2]) * 0.5,
+  ];
+  const midIdx = splitSingleEdge(u, v, mid);
+  if (midIdx < 0) return -1;
+
+  // Mirror-split the opposite-X edge when symmetry is enabled and the midpoint is off X=0.
+  if (mirror && Math.abs(mid[0]) > 0.005) {
+    const mu = Math.abs(vu[0]) <= 0.005 ? u : findMirrorVertex(model, u);
+    const mv = Math.abs(vv[0]) <= 0.005 ? v : findMirrorVertex(model, v);
+    const sameEdge = (mu === u && mv === v) || (mu === v && mv === u);
+    if (mu >= 0 && mv >= 0 && !sameEdge) {
+      splitSingleEdge(mu, mv, [-mid[0], mid[1], mid[2]]);
+    }
+  }
+
+  return midIdx;
+}
+
+// Split a triangle into 3 by inserting its centroid vertex (ideal for snouts, roofs, and bevels).
+// Returns the new center vertex index (or -1 on invalid input).
+export function pokeFace(model, triIdx, mirror = false) {
+  const t = model.triangles[triIdx];
+  if (!t) return -1;
+  const [a, b, c, colorIdx, partId, emissive] = t;
+  const va = model.vertices[a];
+  const vb = model.vertices[b];
+  const vc = model.vertices[c];
+  const center = [
+    roundNum((va[0] + vb[0] + vc[0]) / 3),
+    roundNum((va[1] + vb[1] + vc[1]) / 3),
+    roundNum((va[2] + vb[2] + vc[2]) / 3),
+  ];
+
+  // Replace the original triangle with 3 outward-wound fan triangles sharing the centroid.
+  const centerIdx = model.vertices.length;
+  model.vertices.push(center);
+  model.triangles.splice(
+    triIdx,
+    1,
+    [a, b, centerIdx, colorIdx, partId, emissive],
+    [b, c, centerIdx, colorIdx, partId, emissive],
+    [c, a, centerIdx, colorIdx, partId, emissive]
+  );
+
+  // Mirror-poke the matching opposite-X triangle when present so symmetry stays intact.
+  if (mirror && Math.abs(center[0]) > 0.005) {
+    const ma = Math.abs(va[0]) <= 0.005 ? a : findMirrorVertex(model, a);
+    const mb = Math.abs(vb[0]) <= 0.005 ? b : findMirrorVertex(model, b);
+    const mc = Math.abs(vc[0]) <= 0.005 ? c : findMirrorVertex(model, c);
+    if (ma >= 0 && mb >= 0 && mc >= 0) {
+      const targetKey = [ma, mb, mc].sort((x, y) => x - y).join(':');
+      const mTriIdx = model.triangles.findIndex((item, idx) =>
+        idx !== triIdx &&
+        item[4] === partId &&
+        [item[0], item[1], item[2]].sort((x, y) => x - y).join(':') === targetKey
+      );
+      if (mTriIdx >= 0) {
+        const mt = model.triangles[mTriIdx];
+        const mCenterIdx = model.vertices.length;
+        model.vertices.push([-center[0], center[1], center[2]]);
+        model.triangles.splice(
+          mTriIdx,
+          1,
+          [mt[0], mt[1], mCenterIdx, mt[3], mt[4], mt[5]],
+          [mt[1], mt[2], mCenterIdx, mt[3], mt[4], mt[5]],
+          [mt[2], mt[0], mCenterIdx, mt[3], mt[4], mt[5]]
+        );
+      }
+    }
+  }
+
+  return centerIdx;
+}
+
+// Expand indexed mesh data into split opaque/translucent vertex buffers plus tinted wireframe edges.
 // Supports optional part isolation ('all' | 'ghost' | 'solo') so joints stay readable while editing.
-// Each vertex packs 9 floats: pos(3), color(4), emissive(1), partSlot(1).
+// Each model vertex packs 9 floats: pos(3), color(4), emissive(1), partSlot(1).
+// Each wire vertex packs 7 floats: pos(3), color(4).
 export function buildRenderGeometry(model, options = {}) {
   const { activePartId = -1, isolateMode = 'all' } = options;
   const opaque = [];
   const translucent = [];
   const wire = [];
-  const edgeSeen = new Set();
+  const edgeOwner = new Map();
 
   // Map sparse part ids to contiguous GPU buffer slots (0..parts.length-1).
   const partSlotMap = new Map();
@@ -565,17 +818,26 @@ export function buildRenderGeometry(model, options = {}) {
       target.push(p[0], p[1], p[2], col[0], col[1], col[2], col[3], em, slot);
     }
 
-    // Only outline the active part when isolating/ghosting so edges stay uncluttered.
     if (ghosted) continue;
-    const pairs = [[a, b], [b, c], [c, a]];
-    for (const [u, v] of pairs) {
+    // Track edges so shared seams belonging to the active part always get the highlight tint.
+    for (const [u, v] of [[a, b], [b, c], [c, a]]) {
       const key = u < v ? `${u}:${v}` : `${v}:${u}`;
-      if (edgeSeen.has(key)) continue;
-      edgeSeen.add(key);
-      const pu = model.vertices[u];
-      const pv = model.vertices[v];
-      wire.push(pu[0], pu[1], pu[2], pv[0], pv[1], pv[2]);
+      const prev = edgeOwner.get(key);
+      if (prev === true) continue;
+      edgeOwner.set(key, isActivePart);
     }
+  }
+
+  for (const [key, isActive] of edgeOwner.entries()) {
+    const [u, v] = key.split(':').map(Number);
+    const pu = model.vertices[u];
+    const pv = model.vertices[v];
+    // Tint active part edges crisp cyan-green while keeping inactive parts subtle slate.
+    const c = (activePartId >= 0 && isActive)
+      ? [0.42, 0.96, 0.70, 0.68]
+      : [0.68, 0.76, 0.88, 0.26];
+    wire.push(pu[0], pu[1], pu[2], c[0], c[1], c[2], c[3]);
+    wire.push(pv[0], pv[1], pv[2], c[0], c[1], c[2], c[3]);
   }
 
   return {
@@ -584,7 +846,7 @@ export function buildRenderGeometry(model, options = {}) {
     translucent: new Float32Array(translucent),
     translucentCount: translucent.length / 9,
     wire: new Float32Array(wire),
-    wireCount: wire.length / 3,
+    wireCount: wire.length / 7,
   };
 }
 

@@ -95,8 +95,8 @@ export function getCameraBasis(cam) {
   return { eye, xAxis, yAxis, zAxis };
 }
 
-// Build combined WebGPU clip-space view-projection matrix (depth 0..1).
-export function makeViewProj(cam, aspect) {
+// Build combined WebGPU clip-space view-projection matrix (depth 0..1), perspective or orthographic.
+export function makeViewProj(cam, aspect, ortho = false) {
   const { eye, xAxis, yAxis, zAxis } = getCameraBasis(cam);
   const view = [
     xAxis[0], yAxis[0], zAxis[0], 0,
@@ -106,6 +106,22 @@ export function makeViewProj(cam, aspect) {
   ];
 
   const fov = Math.PI / 4;
+  if (ortho) {
+    // Match apparent size at target distance so toggling Persp/Ortho feels seamless.
+    const hh = Math.max(0.2, cam.dist * Math.tan(fov / 2));
+    const hw = hh * aspect;
+    const near = -120.0;
+    const far = 250.0;
+    const nf = 1 / (near - far);
+    const proj = [
+      1 / hw, 0, 0, 0,
+      0, 1 / hh, 0, 0,
+      0, 0, nf, 0,
+      0, 0, near * nf, 1,
+    ];
+    return mulMat4(proj, view);
+  }
+
   const f = 1.0 / Math.tan(fov / 2);
   const near = 0.05;
   const far = 250.0;
@@ -215,6 +231,39 @@ export function pickVertexScreen(model, px, py, viewProj, width, height, radiusP
   }
 
   return bestIdx;
+}
+
+// Pick the closest mesh edge within a screen-space pixel threshold (optionally restricted to one part).
+export function pickEdgeScreen(model, px, py, viewProj, width, height, onlyPartId = -1, thresholdPx = 14) {
+  const seen = new Set();
+  let best = null;
+  let bestDist = thresholdPx;
+
+  for (let i = 0; i < model.triangles.length; i++) {
+    const tri = model.triangles[i];
+    if (onlyPartId >= 0 && tri[4] !== onlyPartId) continue;
+    const [a, b, c] = tri;
+    for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+      const key = u < v ? `${u}:${v}` : `${v}:${u}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const pa = projectPoint(model.vertices[u], viewProj, width, height);
+      const pb = projectPoint(model.vertices[v], viewProj, width, height);
+      if (!pa || !pb) continue;
+
+      const vx = pb.x - pa.x;
+      const vy = pb.y - pa.y;
+      const lenSq = vx * vx + vy * vy;
+      const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((px - pa.x) * vx + (py - pa.y) * vy) / lenSq)) : 0;
+      const d = Math.hypot(px - (pa.x + vx * t), py - (pa.y + vy * t));
+      if (d < bestDist) {
+        bestDist = d;
+        best = { u, v };
+      }
+    }
+  }
+  return best;
 }
 
 // Snap a coordinate value to the nearest grid step when snap > 0.

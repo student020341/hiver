@@ -6,7 +6,13 @@ import {
   normalizeModel,
   findMirrorVertex,
   addPart,
+  duplicatePart,
   mirrorDuplicatePart,
+  getPartBounds,
+  setPartSize,
+  groundPart,
+  centerPartAxis,
+  alignVertices,
   getPartVertexIndices,
   computeCentroid,
   movePart,
@@ -20,6 +26,8 @@ import {
   addVertex,
   duplicateVertex,
   addTriangle,
+  pokeFace,
+  splitEdge,
   flipTriangle,
   deleteTriangle,
   deleteVertices,
@@ -34,6 +42,7 @@ import {
   unprojectRay,
   pickTriangle,
   pickVertexScreen,
+  pickEdgeScreen,
   dot,
   sub,
   snapValue,
@@ -52,6 +61,8 @@ import {
   createTabLock,
   saveAutosave,
   loadAutosave,
+  saveActiveLibraryId,
+  loadActiveLibraryId,
   openModelFile,
   saveModelFile,
 } from './storage.js';
@@ -60,6 +71,7 @@ import { createKeyRouter } from './keyrouter.js';
 import { WindowManager } from './windows.js';
 import { CommandPalette } from './palette.js';
 import { ConfirmDialog } from './confirm.js';
+import { PrecisionPopover, bindPrecisionTrigger } from './precision.js';
 import { ModelLibrary, renderLibraryList } from './library.js';
 import {
   loadSettings,
@@ -118,7 +130,8 @@ async function init() {
   let activeTool = 'orbit';
   let isolateMode = 'all';
   let transformTarget = 'part';
-  let lightMode = 1;
+  let coordSpace = 'global'; // 'global' | 'local' (relative to active part pivot)
+  let lightMode = 2; // Default to Soft Bounce for crisp facet separation
   let activeColorIdx = 0;
   let activePartId = model.parts[0].id;
   let paintEmissive = false;
@@ -126,13 +139,22 @@ async function init() {
   let primaryVertex = -1;
   let mirrorVertex = -1;
   let hoveredVertex = -1;
+  let hoveredTri = -1;
+  let hoveredEdge = null;
   let hoveredGizmoAxis = null;
+  let snapVertMode = false;
+  let snapSourceIdx = -1;
+  let snapTargetIdx = -1;
+  let snapStartModel = null;
   let selectedTri = -1;
   let stitchVerts = [];
   let showGrid = true;
   let showWire = true;
   let showVertices = true;
   let showGizmoOverlay = true;
+  let orthoMode = false;
+  let refModel = null;
+  let refOffsetX = 1.5;
   let oneShotPick = false;
   let mirrorEnabled = true;
   let isCrawling = true;
@@ -141,6 +163,7 @@ async function init() {
   let attackTimer = 0;
   let turretAngleRad = 0;
   let uiHidden = false;
+  let cleanShotMode = false;
   let autosaveTimer = null;
   let blobSeed = 1;
   let lastCursorPos = { x: Math.round(window.innerWidth * 0.5), y: Math.round(window.innerHeight * 0.35) };
@@ -194,9 +217,12 @@ async function init() {
     btnOpen: document.getElementById('btn-open'),
     btnSave: document.getElementById('btn-save'),
     btnSaveAs: document.getElementById('btn-save-as'),
+    btnImport: document.getElementById('btn-import'),
+    btnExport: document.getElementById('btn-export'),
     btnUndo: document.getElementById('btn-undo'),
     btnRedo: document.getElementById('btn-redo'),
     toolButtons: document.getElementById('tool-buttons'),
+    btnSnapVert: document.getElementById('btn-snap-vert'),
     btnPickPart: document.getElementById('btn-pick-part'),
     btnToggleGizmo: document.getElementById('btn-toggle-gizmo'),
     winLaunchers: document.getElementById('win-launchers'),
@@ -204,6 +230,7 @@ async function init() {
     btnResetLayout: document.getElementById('btn-reset-layout'),
     btnPalette: document.getElementById('btn-palette'),
     btnHideUi: document.getElementById('btn-hide-ui'),
+    btnCleanShot: document.getElementById('btn-clean-shot'),
     btnSettings: document.getElementById('btn-settings'),
     btnLibSave: document.getElementById('btn-lib-save'),
     btnLibSaveCopy: document.getElementById('btn-lib-save-copy'),
@@ -219,6 +246,7 @@ async function init() {
     chkMirror: document.getElementById('chk-mirror'),
     gridSize: document.getElementById('grid-size'),
     btnAddPart: document.getElementById('btn-add-part'),
+    btnDupPart: document.getElementById('btn-dup-part'),
     btnMirrorPart: document.getElementById('btn-mirror-part'),
     btnDelPart: document.getElementById('btn-del-part'),
     partSelect: document.getElementById('part-select'),
@@ -227,6 +255,19 @@ async function init() {
     pivX: document.getElementById('piv-x'),
     pivY: document.getElementById('piv-y'),
     pivZ: document.getElementById('piv-z'),
+    posX: document.getElementById('pos-x'),
+    posY: document.getElementById('pos-y'),
+    posZ: document.getElementById('pos-z'),
+    rotX: document.getElementById('rot-x'),
+    rotY: document.getElementById('rot-y'),
+    rotZ: document.getElementById('rot-z'),
+    coordSpaceButtons: document.getElementById('coord-space-buttons'),
+    sizeX: document.getElementById('size-x'),
+    sizeY: document.getElementById('size-y'),
+    sizeZ: document.getElementById('size-z'),
+    btnGroundPart: document.getElementById('btn-ground-part'),
+    btnCenterX: document.getElementById('btn-center-x'),
+    btnCenterZ: document.getElementById('btn-center-z'),
     btnMoveXN: document.getElementById('btn-move-xn'),
     btnMoveXP: document.getElementById('btn-move-xp'),
     btnMoveYN: document.getElementById('btn-move-yn'),
@@ -254,6 +295,7 @@ async function init() {
     vertY: document.getElementById('vert-y'),
     vertZ: document.getElementById('vert-z'),
     vertScaleButtons: document.getElementById('vert-scale-buttons'),
+    vertAlignButtons: document.getElementById('vert-align-buttons'),
     snapStep: document.getElementById('snap-step'),
     triInfo: document.getElementById('tri-info'),
     btnAssignTri: document.getElementById('btn-assign-tri'),
@@ -274,6 +316,12 @@ async function init() {
     turretAngle: document.getElementById('turret-angle'),
     turretAngleVal: document.getElementById('turret-angle-val'),
     camPills: document.getElementById('cam-pills'),
+    btnOrtho: document.getElementById('btn-ortho'),
+    btnRefOff: document.getElementById('btn-ref-off'),
+    btnRefDrone: document.getElementById('btn-ref-drone'),
+    btnRefOpen: document.getElementById('btn-ref-open'),
+    refOffsetX: document.getElementById('ref-offset-x'),
+    refOffsetXVal: document.getElementById('ref-offset-x-val'),
     status: document.getElementById('status'),
     hudStats: document.getElementById('hud-stats'),
   };
@@ -327,6 +375,7 @@ async function init() {
   // Track lock state locally because createTabLock fires onChange synchronously during init.
   let isLockOwner = false;
   const confirmDialog = new ConfirmDialog();
+  const precisionPop = new PrecisionPopover();
   const library = new ModelLibrary();
   const settings = loadSettings();
 
@@ -337,6 +386,8 @@ async function init() {
     el.readonlyBar.classList.toggle('hidden', isOwner);
     el.modelName.disabled = !isOwner;
     el.btnSave.disabled = !isOwner;
+    el.btnSaveAs.disabled = !isOwner;
+    el.btnExport.disabled = !isOwner;
     el.btnLibSave.disabled = !isOwner;
     el.btnLibSaveCopy.disabled = !isOwner;
     el.btnAddColor.disabled = !isOwner;
@@ -354,6 +405,12 @@ async function init() {
     setStatus(isOwner ? 'Edit lock active.' : 'Read-only reference mode.');
   });
 
+  // Keep the linked IndexedDB library ID persisted alongside the working autosave.
+  function setActiveLibraryId(id) {
+    library.activeId = id || null;
+    if (isLockOwner) saveActiveLibraryId(library.activeId);
+  }
+
   // Render the IndexedDB browser model library list.
   function refreshLibraryUI() {
     renderLibraryList(el.libList, library.entries, library.activeId, isLockOwner, {
@@ -361,6 +418,7 @@ async function init() {
         try {
           const loaded = await library.load(id);
           if (!loaded) return;
+          setActiveLibraryId(loaded.id);
           applyModel(loaded.model, null, `Loaded "${loaded.name}" from browser library.`);
           refreshLibraryUI();
         } catch (err) {
@@ -371,8 +429,11 @@ async function init() {
         if (!canEdit()) return;
         try {
           const copy = await library.duplicate(id);
+          if (copy) {
+            setActiveLibraryId(copy.id);
+            setStatus(`Duplicated "${copy.name}" in library.`);
+          }
           refreshLibraryUI();
-          if (copy) setStatus(`Duplicated "${copy.name}" in library.`);
         } catch (err) {
           setStatus(`Duplicate failed: ${err.message}`);
         }
@@ -386,6 +447,7 @@ async function init() {
         });
         if (!ok) { setStatus('Delete canceled.'); return; }
         await library.remove(entry.id);
+        setActiveLibraryId(library.activeId);
         refreshLibraryUI();
         setStatus(`Deleted "${entry.name}" from library.`);
       },
@@ -403,6 +465,7 @@ async function init() {
     if (saved) {
       model = saved;
       activePartId = model.parts[0].id;
+      library.activeId = loadActiveLibraryId();
       setStatus(`Restored autosave: ${model.name}`);
     }
   }
@@ -415,8 +478,21 @@ async function init() {
   // Toggle all editor chrome on/off for clean uninterrupted viewing/gizmo editing.
   function setUiHidden(hidden) {
     uiHidden = Boolean(hidden);
+    if (!uiHidden) cleanShotMode = false;
     document.body.classList.toggle('ui-hidden', uiHidden);
+    el.uiHiddenPill.textContent = cleanShotMode
+      ? 'Clean shot — Shift+H or click'
+      : 'UI hidden — press H or click';
     el.uiHiddenPill.classList.toggle('hidden', !uiHidden);
+  }
+
+  // Toggle screenshot mode: hides all UI plus grid, wireframe, dots, pivot, and gizmos.
+  function setCleanShotMode(active) {
+    cleanShotMode = Boolean(active);
+    setUiHidden(cleanShotMode);
+    if (cleanShotMode) {
+      el.uiHiddenPill.textContent = 'Clean shot — Shift+H or click';
+    }
   }
 
   // Return the currently active part, falling back to the first part if needed.
@@ -546,6 +622,7 @@ async function init() {
     const editable = Boolean(part) && isLockOwner;
 
     el.btnAddPart.disabled = !isLockOwner || model.parts.length >= MAX_PARTS;
+    el.btnDupPart.disabled = !editable || model.parts.length >= MAX_PARTS;
     el.btnMirrorPart.disabled = !editable || model.parts.length >= MAX_PARTS;
     el.btnDelPart.disabled = !editable;
     el.partName.disabled = !editable;
@@ -553,6 +630,15 @@ async function init() {
     el.pivX.disabled = !editable;
     el.pivY.disabled = !editable;
     el.pivZ.disabled = !editable;
+    el.posX.disabled = !editable;
+    el.posY.disabled = !editable;
+    el.posZ.disabled = !editable;
+    el.rotX.disabled = !editable;
+    el.rotY.disabled = !editable;
+    el.rotZ.disabled = !editable;
+    el.btnGroundPart.disabled = !editable;
+    el.btnCenterX.disabled = !editable;
+    el.btnCenterZ.disabled = !editable;
     el.partMotionType.disabled = !editable;
     for (const btn of [
       el.btnMoveXN, el.btnMoveXP, el.btnMoveYN, el.btnMoveYP, el.btnMoveZN, el.btnMoveZP,
@@ -591,6 +677,17 @@ async function init() {
     el.pivX.value = part.pivot[0].toFixed(2);
     el.pivY.value = part.pivot[1].toFixed(2);
     el.pivZ.value = part.pivot[2].toFixed(2);
+    el.posX.value = part.pivot[0].toFixed(2);
+    el.posY.value = part.pivot[1].toFixed(2);
+    el.posZ.value = part.pivot[2].toFixed(2);
+    const bounds = getPartBounds(model, part.id);
+    const hasSize = Boolean(bounds) && editable;
+    el.sizeX.disabled = !hasSize;
+    el.sizeY.disabled = !hasSize;
+    el.sizeZ.disabled = !hasSize;
+    el.sizeX.value = bounds ? bounds.size[0].toFixed(2) : '';
+    el.sizeY.value = bounds ? bounds.size[1].toFixed(2) : '';
+    el.sizeZ.value = bounds ? bounds.size[2].toFixed(2) : '';
     el.partMotionType.value = part.motion?.type || 'none';
 
     renderPartMotionSliders(part, editable);
@@ -618,6 +715,24 @@ async function init() {
 
       const val = document.createElement('span');
       val.textContent = Number(part.motion[spec.key] ?? 0).toFixed(2);
+      bindPrecisionTrigger(val, precisionPop, () => (isLockOwner ? {
+        label: `${part.name} › ${spec.label}`,
+        min: spec.min,
+        max: spec.max,
+        coarseStep: spec.step,
+        onBeforeEdit: pushUndo,
+        get: () => part.motion[spec.key] ?? 0,
+        set: (next) => {
+          part.motion[spec.key] = next;
+          input.value = String(next);
+          val.textContent = next.toFixed(2);
+          renderer.uploadModel(model, {
+            activePartId: part.id,
+            isolateMode: getEffectiveIsolateMode(),
+          });
+          scheduleAutosave();
+        },
+      } : null));
 
       let pushed = false;
       input.onpointerdown = () => { pushed = false; };
@@ -651,6 +766,7 @@ async function init() {
     el.btnDupVert.disabled = !editSingle;
     el.btnDelVert.disabled = !editAny;
     el.vertScaleButtons.querySelectorAll('button').forEach((btn) => { btn.disabled = !editAny; });
+    el.vertAlignButtons.querySelectorAll('button').forEach((btn) => { btn.disabled = !(selCount >= 2 && isLockOwner); });
 
     if (selCount === 0) {
       el.vertInfo.textContent = stitchVerts.length > 0 ? `stitch ${stitchVerts.length}/3` : 'none';
@@ -664,12 +780,14 @@ async function init() {
       el.vertZ.value = '';
     } else {
       const v = model.vertices[primaryVertex];
+      const part = getActivePart();
+      const pv = (coordSpace === 'local' && part) ? part.pivot : [0, 0, 0];
       el.vertInfo.textContent = mirrorVertex >= 0
         ? `#${primaryVertex} (mirror #${mirrorVertex})`
         : `#${primaryVertex}`;
-      el.vertX.value = v[0].toFixed(3);
-      el.vertY.value = v[1].toFixed(3);
-      el.vertZ.value = v[2].toFixed(3);
+      el.vertX.value = (v[0] - pv[0]).toFixed(3);
+      el.vertY.value = (v[1] - pv[1]).toFixed(3);
+      el.vertZ.value = (v[2] - pv[2]).toFixed(3);
     }
 
     const validTri = selectedTri >= 0 && selectedTri < model.triangles.length;
@@ -729,6 +847,20 @@ async function init() {
 
       const val = document.createElement('span');
       val.textContent = Number(model.motion[spec.key] ?? 0).toFixed(spec.step < 0.01 ? 3 : 2);
+      bindPrecisionTrigger(val, precisionPop, () => (isLockOwner ? {
+        label: `Model › ${spec.label}`,
+        min: spec.min,
+        max: spec.max,
+        coarseStep: spec.step,
+        onBeforeEdit: pushUndo,
+        get: () => model.motion[spec.key] ?? 0,
+        set: (next) => {
+          model.motion[spec.key] = next;
+          input.value = String(next);
+          val.textContent = next.toFixed(spec.step < 0.01 ? 3 : 2);
+          scheduleAutosave();
+        },
+      } : null));
 
       let sliderUndoPushed = false;
       input.onpointerdown = () => { sliderUndoPushed = false; };
@@ -837,9 +969,89 @@ async function init() {
     refreshGeometry(true);
   }
 
+  // Build line-list preview overlay for hovered face outline, Poke split lines, or V-snap tether.
+  function buildPreviewLines() {
+    const out = [];
+    const pushLine = (a, b, col) => {
+      out.push(a[0], a[1], a[2], col[0], col[1], col[2], col[3]);
+      out.push(b[0], b[1], b[2], col[0], col[1], col[2], col[3]);
+    };
+
+    if (snapVertMode && snapSourceIdx >= 0 && model.vertices[snapSourceIdx]) {
+      const srcBase = snapStartModel && snapStartModel.vertices[snapSourceIdx]
+        ? snapStartModel.vertices[snapSourceIdx]
+        : model.vertices[snapSourceIdx];
+      const src = model.vertices[snapSourceIdx];
+      const tick = 0.06;
+      const sc = [1.0, 0.82, 0.18, 1.0];
+      pushLine([src[0] - tick, src[1], src[2]], [src[0] + tick, src[1], src[2]], sc);
+      pushLine([src[0], src[1] - tick, src[2]], [src[0], src[1] + tick, src[2]], sc);
+      pushLine([src[0], src[1], src[2] - tick], [src[0], src[1], src[2] + tick], sc);
+
+      if (snapTargetIdx >= 0 && model.vertices[snapTargetIdx]) {
+        const dst = model.vertices[snapTargetIdx];
+        const dc = [0.25, 0.92, 1.0, 1.0];
+        pushLine(srcBase, dst, dc);
+        pushLine([dst[0] - tick, dst[1], dst[2]], [dst[0] + tick, dst[1], dst[2]], dc);
+        pushLine([dst[0], dst[1] - tick, dst[2]], [dst[0], dst[1] + tick, dst[2]], dc);
+        pushLine([dst[0], dst[1], dst[2] - tick], [dst[0], dst[1], dst[2] + tick], dc);
+      }
+      return new Float32Array(out);
+    }
+
+    if (activeTool === 'split' && hoveredEdge && !oneShotPick) {
+      const { u, v } = hoveredEdge;
+      const vu = model.vertices[u];
+      const vv = model.vertices[v];
+      if (vu && vv) {
+        const mid = [(vu[0] + vv[0]) * 0.5, (vu[1] + vv[1]) * 0.5, (vu[2] + vv[2]) * 0.5];
+        pushLine(vu, vv, [0.25, 0.92, 1.0, 1.0]);
+        const tick = 0.05;
+        const cutCol = [1.0, 0.62, 0.16, 0.98];
+        pushLine([mid[0] - tick, mid[1], mid[2]], [mid[0] + tick, mid[1], mid[2]], cutCol);
+        pushLine([mid[0], mid[1] - tick, mid[2]], [mid[0], mid[1] + tick, mid[2]], cutCol);
+        pushLine([mid[0], mid[1], mid[2] - tick], [mid[0], mid[1], mid[2] + tick], cutCol);
+        for (const t of model.triangles) {
+          const hasU = t[0] === u || t[1] === u || t[2] === u;
+          const hasV = t[0] === v || t[1] === v || t[2] === v;
+          if (!hasU || !hasV) continue;
+          const opp = t.slice(0, 3).find((idx) => idx !== u && idx !== v);
+          if (opp !== undefined && model.vertices[opp]) {
+            pushLine(mid, model.vertices[opp], cutCol);
+          }
+        }
+        return new Float32Array(out);
+      }
+    }
+
+    if (hoveredTri >= 0 && hoveredTri < model.triangles.length && (oneShotPick || activeTool === 'paint' || activeTool === 'poke')) {
+      const [a, b, c] = model.triangles[hoveredTri];
+      const va = model.vertices[a];
+      const vb = model.vertices[b];
+      const vc = model.vertices[c];
+      const borderCol = activeTool === 'poke' && !oneShotPick
+        ? [1.0, 0.86, 0.25, 0.95]
+        : [0.65, 0.95, 1.0, 0.85];
+      pushLine(va, vb, borderCol);
+      pushLine(vb, vc, borderCol);
+      pushLine(vc, va, borderCol);
+
+      if (activeTool === 'poke' && !oneShotPick) {
+        const mid = [(va[0] + vb[0] + vc[0]) / 3, (va[1] + vb[1] + vc[1]) / 3, (va[2] + vb[2] + vc[2]) / 3];
+        const cutCol = [1.0, 0.58, 0.16, 0.95];
+        pushLine(va, mid, cutCol);
+        pushLine(vb, mid, cutCol);
+        pushLine(vc, mid, cutCol);
+      }
+      return new Float32Array(out);
+    }
+
+    return null;
+  }
+
   // Compute active gizmo mode, world anchor, and distance-scaled size (or null when hidden).
   function getGizmoSpec() {
-    if (!showGizmoOverlay || oneShotPick || swarmMode || activeTool === 'orbit' || activeTool === 'stitch' || activeTool === 'paint') {
+    if (!showGizmoOverlay || oneShotPick || snapVertMode || swarmMode || activeTool === 'orbit' || activeTool === 'stitch' || activeTool === 'poke' || activeTool === 'split' || activeTool === 'paint') {
       return null;
     }
     const size = getGizmoSize(cam.dist);
@@ -852,17 +1064,35 @@ async function init() {
     return { mode: activeTool, origin: [...part.pivot], size };
   }
 
-  // Switch active editor tool, clear pending stitch queue, and update cursor hint.
+  // Switch active editor tool, clear pending stitch/snap state, and update cursor hint.
   function setTool(tool) {
     activeTool = tool;
     hoveredGizmoAxis = null;
+    hoveredTri = -1;
+    hoveredEdge = null;
     if (tool !== 'stitch') stitchVerts = [];
-    canvas.classList.toggle('tool-vertex', tool === 'vertex');
+    if (snapVertMode) setSnapVertMode(false);
+    canvas.classList.toggle('tool-vertex', tool === 'vertex' || tool === 'poke' || tool === 'split');
     canvas.classList.toggle('tool-stitch', tool === 'stitch');
     canvas.classList.toggle('tool-paint', tool === 'paint');
-    el.toolButtons.querySelectorAll('button').forEach((btn) => {
+    el.toolButtons.querySelectorAll('button[data-tool]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tool === tool);
     });
+    refreshGeometry(false);
+  }
+
+  // Toggle vertex-to-vertex part snap mode (V): grab active part corner, snap onto another part corner.
+  function setSnapVertMode(active) {
+    snapVertMode = Boolean(active);
+    snapSourceIdx = -1;
+    snapTargetIdx = -1;
+    snapStartModel = null;
+    el.btnSnapVert.classList.toggle('active', snapVertMode);
+    canvas.style.cursor = snapVertMode ? 'crosshair' : '';
+    if (snapVertMode) {
+      if (oneShotPick) setOneShotPick(false);
+      setStatus('Vertex Snap: drag a corner on the active part onto any other part corner (V or Esc to exit).');
+    }
     refreshGeometry(false);
   }
 
@@ -930,38 +1160,72 @@ async function init() {
     }
   }
 
-  async function handleSave(forcePrompt = false) {
+  async function handleExport(forcePrompt = false) {
     if (!canEdit()) return;
     try {
       const result = await saveModelFile(model, fileHandle, forcePrompt);
       if (!result) return;
       fileHandle = result.handle;
-      setStatus(`Saved ${result.fileName}`);
+      setStatus(`Exported ${result.fileName}`);
     } catch (err) {
-      setStatus(`Save failed: ${err.message}`);
+      setStatus(`Export failed: ${err.message}`);
     }
   }
 
-  async function handleOpen() {
+  async function handleImport() {
     try {
       const result = await openModelFile();
       if (!result) return;
-      applyModel(result.model, result.handle, `Opened ${result.fileName}`);
+      // Importing a disk JSON starts unlinked from any previous Library entry until saved.
+      setActiveLibraryId(null);
+      applyModel(result.model, result.handle, `Imported ${result.fileName}`);
+      refreshLibraryUI();
     } catch (err) {
-      setStatus(`Open failed: ${err.message}`);
+      setStatus(`Import failed: ${err.message}`);
     }
+  }
+
+  async function handleLibrarySave(asCopy = false) {
+    if (!canEdit()) return;
+    try {
+      const targetId = asCopy ? null : library.activeId;
+      const saved = await library.save(model, targetId);
+      setActiveLibraryId(saved.id);
+      refreshLibraryUI();
+      setStatus(asCopy
+        ? `Saved copy "${saved.name}" to library.`
+        : `Saved "${saved.name}" to library.`);
+    } catch (err) {
+      setStatus(`Library save failed: ${err.message}`);
+    }
+  }
+
+  function handleLibraryOpen() {
+    if (uiHidden) setUiHidden(false);
+    winMgr.open('library', lastCursorPos);
+    syncLauncherButtons();
+    library.refresh().then(() => {
+    // Drop a stale link if the saved entry was deleted from IndexedDB externally.
+    if (library.activeId && !library.entries.some((e) => e.id === library.activeId)) {
+      setActiveLibraryId(null);
+    }
+    refreshLibraryUI();
+  });
   }
 
   // Unified ActionRegistry powering palette search, keybind sequences, and future Settings rebinding.
   const registry = new ActionRegistry();
   const palette = new CommandPalette(registry, () => ({ isLockOwner, model }));
 
-  // File & History actions
-  registry.register({ id: 'file.new', group: 'File', title: 'New Empty Model', execute: () => { if (canEdit()) { applyModel(createEmptyModel('untitled'), null, 'Started new empty model.'); setTool('vertex'); } } });
-  registry.register({ id: 'file.drone', group: 'File', title: 'Load Drone Preset', description: 'Suzanne reference model', execute: () => applyModel(createDronePreset(), null, 'Loaded drone preset.') });
-  registry.register({ id: 'file.open', group: 'File', title: 'Open JSON File', execute: handleOpen });
-  registry.register({ id: 'file.save', group: 'File', title: 'Save JSON', isEnabled: () => isLockOwner, execute: () => handleSave(false) });
-  registry.register({ id: 'file.saveAs', group: 'File', title: 'Save JSON As…', isEnabled: () => isLockOwner, execute: () => handleSave(true) });
+  // File & Library actions (Ctrl+S defaults to browser IndexedDB Library)
+  registry.register({ id: 'file.new', group: 'File', title: 'New Empty Model', execute: () => { if (canEdit()) { setActiveLibraryId(null); applyModel(createEmptyModel('untitled'), null, 'Started new empty model.'); refreshLibraryUI(); setTool('vertex'); } } });
+  registry.register({ id: 'file.drone', group: 'File', title: 'Load Drone Preset', description: 'Suzanne reference model', execute: () => { setActiveLibraryId(null); applyModel(createDronePreset(), null, 'Loaded drone preset.'); refreshLibraryUI(); } });
+  registry.register({ id: 'file.open', group: 'File', title: 'Load from Library', description: 'Opens browser Library window', execute: handleLibraryOpen });
+  registry.register({ id: 'file.save', group: 'File', title: 'Save to Library', isEnabled: () => isLockOwner, execute: () => handleLibrarySave(false) });
+  registry.register({ id: 'file.saveAs', group: 'File', title: 'Save Copy to Library', isEnabled: () => isLockOwner, execute: () => handleLibrarySave(true) });
+  registry.register({ id: 'file.import', group: 'File', title: 'Import JSON File…', execute: handleImport });
+  registry.register({ id: 'file.export', group: 'File', title: 'Export JSON File…', isEnabled: () => isLockOwner, execute: () => handleExport(false) });
+  registry.register({ id: 'file.exportAs', group: 'File', title: 'Export JSON As…', isEnabled: () => isLockOwner, execute: () => handleExport(true) });
   registry.bindDefault('Ctrl+KeyS', 'file.save');
   registry.bindDefault('Ctrl+Shift+KeyS', 'file.saveAs');
 
@@ -974,12 +1238,14 @@ async function init() {
   // Tool actions
   for (const [id, title] of [
     ['orbit', 'Orbit'], ['move', 'Move (Gizmo)'], ['rotate', 'Rotate (Gizmo)'],
-    ['vertex', 'Vertex Edit'], ['stitch', 'Stitch Face'], ['paint', 'Paint Face'],
+    ['vertex', 'Vertex Edit'], ['stitch', 'Stitch Face'], ['poke', 'Poke Face (Split 1→3)'], ['split', 'Split Edge (Cut 1→2)'], ['paint', 'Paint Face'],
   ]) {
     registry.register({ id: `tool.${id}`, group: 'Tool', title, execute: () => setTool(id) });
   }
+  registry.register({ id: 'tool.snapVert', group: 'Tool', title: 'Vertex-to-Vertex Part Snap', description: 'Drag active corner onto another part corner', execute: () => setSnapVertMode(!snapVertMode) });
   registry.register({ id: 'tool.pick', group: 'Tool', title: 'One-Shot Part Picker', description: 'Select part or clear selection', execute: () => setOneShotPick(!oneShotPick) });
   registry.register({ id: 'tool.toggleGizmo', group: 'Tool', title: 'Toggle 3D Gizmo', execute: toggleGizmo });
+  registry.bindDefault('KeyV', 'tool.snapVert');
   registry.bindDefault('KeyQ', 'tool.pick');
 
   // Floating window spawn-at-cursor sequence bindings (W > ?)
@@ -1025,12 +1291,14 @@ async function init() {
   registry.register({ id: 'ui.palette', group: 'UI', title: 'Search Actions', execute: () => palette.toggle() });
   registry.register({ id: 'ui.settings', group: 'UI', title: 'Settings & Keybinds', execute: () => settingsModal.toggle() });
   registry.register({ id: 'ui.hideAll', group: 'UI', title: 'Toggle Hide All UI', description: 'Clean viewport mode', execute: () => setUiHidden(!uiHidden) });
+  registry.register({ id: 'ui.cleanShot', group: 'UI', title: 'Toggle Clean Screenshot Mode', description: 'Hides UI, grid, wire, dots & gizmos', execute: () => setCleanShotMode(!cleanShotMode) });
   registry.register({ id: 'ui.toggleRailPin', group: 'UI', title: 'Toggle Side Rail', execute: () => el.btnPinRail.click() });
   registry.bindDefault('Space', 'ui.palette');
   registry.bindDefault('Ctrl+Space', 'ui.palette');
   registry.bindDefault('Ctrl+,', 'ui.settings');
   registry.bindDefault('Tab', 'ui.toggleRailPin');
   registry.bindDefault('KeyH', 'ui.hideAll');
+  registry.bindDefault('Shift+KeyH', 'ui.cleanShot');
 
   // Primitives & Geometry
   registry.register({ id: 'add.diamond', group: 'Add', title: 'Diamond Primitive', isEnabled: () => isLockOwner, execute: () => spawnPrimitive('diamond', makeDiamond()) });
@@ -1041,7 +1309,11 @@ async function init() {
 
   // Part operations
   registry.register({ id: 'part.add', group: 'Part', title: 'Add Empty Part', isEnabled: () => isLockOwner && model.parts.length < MAX_PARTS, execute: () => el.btnAddPart.click() });
+  registry.register({ id: 'part.dup', group: 'Part', title: 'Duplicate Part', isEnabled: () => isLockOwner && model.parts.length < MAX_PARTS, execute: () => el.btnDupPart.click() });
   registry.register({ id: 'part.mirror', group: 'Part', title: 'Mirror Duplicate Part', isEnabled: () => isLockOwner && model.parts.length < MAX_PARTS, execute: () => el.btnMirrorPart.click() });
+  registry.register({ id: 'part.ground', group: 'Part', title: 'Ground Part (Y=0)', isEnabled: () => isLockOwner, execute: () => el.btnGroundPart.click() });
+  registry.register({ id: 'part.centerX', group: 'Part', title: 'Center Part on X', isEnabled: () => isLockOwner, execute: () => el.btnCenterX.click() });
+  registry.register({ id: 'part.centerZ', group: 'Part', title: 'Center Part on Z', isEnabled: () => isLockOwner, execute: () => el.btnCenterZ.click() });
   registry.register({ id: 'part.delete', group: 'Part', title: 'Delete Active Part', isEnabled: () => isLockOwner, execute: () => el.btnDelPart.click() });
   registry.register({
     id: 'part.focusParent',
@@ -1072,6 +1344,9 @@ async function init() {
     registry.register({ id: `view.${preset}`, group: 'View', title: `Camera: ${preset.toUpperCase()}`, execute: () => applyCameraPreset(preset) });
   }
   registry.bindDefault('KeyR', 'view.3d');
+  registry.register({ id: 'view.toggleOrtho', group: 'View', title: 'Toggle Ortho / Perspective', execute: () => el.btnOrtho.click() });
+  registry.register({ id: 'display.refOff', group: 'Display', title: 'Reference Model: Off', execute: () => el.btnRefOff.click() });
+  registry.register({ id: 'display.refDrone', group: 'Display', title: 'Reference Model: Drone', execute: () => el.btnRefDrone.click() });
   registry.register({ id: 'display.unlit', group: 'Display', title: 'Lighting: Unlit', execute: () => setLightMode(0) });
   registry.register({ id: 'display.game', group: 'Display', title: 'Lighting: Game-Lit', execute: () => setLightMode(1) });
   registry.register({ id: 'display.bounce', group: 'Display', title: 'Lighting: Soft Bounce', execute: () => setLightMode(2) });
@@ -1128,8 +1403,10 @@ async function init() {
     },
     onEscape: () => {
       if (settingsModal.isOpen) { settingsModal.close(); return true; }
+      if (precisionPop.isOpen) { precisionPop.close(); return true; }
       if (palette.isOpen) { palette.close(); return true; }
       if (uiHidden) { setUiHidden(false); return true; }
+      if (snapVertMode) { setSnapVertMode(false); setStatus('Exited Vertex Snap.'); return true; }
       if (oneShotPick) { setOneShotPick(false); setStatus('Canceled part pick.'); return true; }
       if (stitchVerts.length > 0 || selectedVerts.size > 0 || selectedTri >= 0) {
         stitchVerts = [];
@@ -1147,33 +1424,16 @@ async function init() {
   el.btnPalette.onclick = () => palette.open();
   el.btnSettings.onclick = () => settingsModal.open();
   el.btnHideUi.onclick = () => setUiHidden(true);
+  el.btnCleanShot.onclick = () => setCleanShotMode(true);
   el.uiHiddenPill.onclick = () => setUiHidden(false);
   el.btnCloseWindows.onclick = () => registry.execute('window.closeAll');
   el.btnResetLayout.onclick = () => registry.execute('window.resetLayout');
+  el.btnSnapVert.onclick = () => setSnapVertMode(!snapVertMode);
   el.btnPickPart.onclick = () => setOneShotPick(!oneShotPick);
   el.btnToggleGizmo.onclick = toggleGizmo;
 
-  el.btnLibSave.onclick = async () => {
-    if (!canEdit()) return;
-    try {
-      const saved = await library.save(model, library.activeId);
-      refreshLibraryUI();
-      setStatus(`Saved "${saved.name}" to browser library.`);
-    } catch (err) {
-      setStatus(`Library save failed: ${err.message}`);
-    }
-  };
-
-  el.btnLibSaveCopy.onclick = async () => {
-    if (!canEdit()) return;
-    try {
-      const saved = await library.save(model, null);
-      refreshLibraryUI();
-      setStatus(`Saved copy "${saved.name}" to browser library.`);
-    } catch (err) {
-      setStatus(`Library save failed: ${err.message}`);
-    }
-  };
+  el.btnLibSave.onclick = () => handleLibrarySave(false);
+  el.btnLibSaveCopy.onclick = () => handleLibrarySave(true);
 
   el.winLaunchers.querySelectorAll('button').forEach((btn) => {
     btn.onclick = () => {
@@ -1190,13 +1450,15 @@ async function init() {
 
   el.btnNew.onclick = () => registry.execute('file.new');
   el.btnPreset.onclick = () => registry.execute('file.drone');
-  el.btnOpen.onclick = handleOpen;
-  el.btnSave.onclick = () => handleSave(false);
-  el.btnSaveAs.onclick = () => handleSave(true);
+  el.btnOpen.onclick = handleLibraryOpen;
+  el.btnSave.onclick = () => handleLibrarySave(false);
+  el.btnSaveAs.onclick = () => handleLibrarySave(true);
+  el.btnImport.onclick = handleImport;
+  el.btnExport.onclick = () => handleExport(false);
   el.btnUndo.onclick = undo;
   el.btnRedo.onclick = redo;
 
-  el.toolButtons.querySelectorAll('button').forEach((btn) => {
+  el.toolButtons.querySelectorAll('button[data-tool]').forEach((btn) => {
     btn.onclick = () => setTool(btn.dataset.tool);
   });
 
@@ -1208,9 +1470,40 @@ async function init() {
     btn.onclick = () => setTransformTarget(btn.dataset.target);
   });
 
-  el.camPills.querySelectorAll('button').forEach((btn) => {
+  el.camPills.querySelectorAll('button[data-cam]').forEach((btn) => {
     btn.onclick = () => applyCameraPreset(btn.dataset.cam);
   });
+
+  el.btnOrtho.onclick = () => {
+    orthoMode = !orthoMode;
+    el.btnOrtho.classList.toggle('active', orthoMode);
+    el.btnOrtho.textContent = orthoMode ? 'Ortho' : 'Persp';
+    setStatus(orthoMode ? 'Orthographic camera.' : 'Perspective camera.');
+  };
+
+  function syncRefModel(nextRef, label = '') {
+    refModel = nextRef;
+    renderer.uploadReference(refModel, refOffsetX);
+    el.btnRefOff.classList.toggle('active', !refModel);
+    el.btnRefDrone.classList.toggle('active', Boolean(refModel && refModel.name === 'drone'));
+    if (label) setStatus(label);
+  }
+  el.btnRefOff.onclick = () => syncRefModel(null, 'Reference model cleared.');
+  el.btnRefDrone.onclick = () => syncRefModel(createDronePreset(), 'Showing Drone reference (edit modes).');
+  el.btnRefOpen.onclick = async () => {
+    try {
+      const res = await openModelFile();
+      if (!res) return;
+      syncRefModel(res.model, `Reference: ${res.fileName} (edit modes).`);
+    } catch (err) {
+      setStatus(`Reference open failed: ${err.message}`);
+    }
+  };
+  el.refOffsetX.oninput = () => {
+    refOffsetX = Number(el.refOffsetX.value);
+    el.refOffsetXVal.textContent = refOffsetX.toFixed(1);
+    if (refModel) renderer.uploadReference(refModel, refOffsetX);
+  };
 
   el.lightButtons.querySelectorAll('button').forEach((btn) => {
     btn.onclick = () => setLightMode(Number(btn.dataset.light));
@@ -1243,6 +1536,19 @@ async function init() {
     activePartId = created.id;
     refreshGeometry(true);
     setStatus(`Created part "${created.name}".`);
+  };
+
+  el.btnDupPart.onclick = () => {
+    if (!canEdit()) return;
+    const part = getActivePart();
+    if (!part) return;
+    pushUndo();
+    const cloned = duplicatePart(model, part.id, [0.5, 0, 0]);
+    if (!cloned) { setStatus(`Max ${MAX_PARTS} parts reached.`); return; }
+    activePartId = cloned.id;
+    clearSelection();
+    refreshGeometry(true);
+    setStatus(`Duplicated "${part.name}" → "${cloned.name}".`);
   };
 
   el.btnMirrorPart.onclick = () => {
@@ -1299,6 +1605,49 @@ async function init() {
     refreshGeometry(true);
   };
 
+  for (const [axis, input] of [[0, el.posX], [1, el.posY], [2, el.posZ]]) {
+    input.onchange = () => {
+      if (!canEdit()) return;
+      const part = getActivePart();
+      const parsed = Number(input.value);
+      if (!part || !Number.isFinite(parsed)) return;
+      const delta = [0, 0, 0];
+      delta[axis] = parsed - part.pivot[axis];
+      if (Math.abs(delta[axis]) < 1e-6) return;
+      pushUndo();
+      movePart(model, part.id, delta, 'part');
+      refreshGeometry(true);
+    };
+  }
+
+  for (const [axis, input] of [['x', el.rotX], ['y', el.rotY], ['z', el.rotZ]]) {
+    input.onchange = () => {
+      if (!canEdit()) return;
+      const part = getActivePart();
+      const deg = Number(input.value);
+      if (!part || !Number.isFinite(deg) || Math.abs(deg) < 1e-5) {
+        input.value = '';
+        return;
+      }
+      pushUndo();
+      rotatePartAxis(model, part.id, axis, (deg * Math.PI) / 180);
+      input.value = '';
+      refreshGeometry(true);
+      setStatus(`Rotated "${part.name}" ${deg >= 0 ? '+' : ''}${deg}° around ${axis.toUpperCase()}.`);
+    };
+  }
+
+  el.coordSpaceButtons.querySelectorAll('button').forEach((btn) => {
+    btn.onclick = () => {
+      coordSpace = btn.dataset.space;
+      el.coordSpaceButtons.querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      updateGeometryPanels();
+      setStatus(`Vertex coordinates: ${coordSpace === 'local' ? 'Local (relative to part pivot)' : 'Global'}.`);
+    };
+  });
+
   for (const [axis, input] of [[0, el.pivX], [1, el.pivY], [2, el.pivZ]]) {
     input.onchange = () => {
       if (!canEdit()) return;
@@ -1310,6 +1659,62 @@ async function init() {
       refreshGeometry(true);
     };
   }
+
+  for (const [axis, input] of [['x', el.sizeX], ['y', el.sizeY], ['z', el.sizeZ]]) {
+    input.onchange = () => {
+      if (!canEdit()) return;
+      const part = getActivePart();
+      const parsed = Number(input.value);
+      if (!part || !Number.isFinite(parsed) || parsed <= 0) return;
+      pushUndo();
+      if (setPartSize(model, part.id, axis, parsed)) {
+        refreshGeometry(true);
+        setStatus(`Set ${part.name} ${axis.toUpperCase()} size to ${parsed.toFixed(2)}.`);
+      }
+    };
+  }
+
+  el.btnGroundPart.onclick = () => {
+    if (!canEdit()) return;
+    const part = getActivePart();
+    if (!part) return;
+    pushUndo();
+    if (groundPart(model, part.id)) {
+      refreshGeometry(true);
+      setStatus(`Grounded "${part.name}" flush on Y=0.`);
+    }
+  };
+  el.btnCenterX.onclick = () => {
+    if (!canEdit()) return;
+    const part = getActivePart();
+    if (!part) return;
+    pushUndo();
+    if (centerPartAxis(model, part.id, 'x')) {
+      refreshGeometry(true);
+      setStatus(`Centered "${part.name}" on X=0.`);
+    }
+  };
+  el.btnCenterZ.onclick = () => {
+    if (!canEdit()) return;
+    const part = getActivePart();
+    if (!part) return;
+    pushUndo();
+    if (centerPartAxis(model, part.id, 'z')) {
+      refreshGeometry(true);
+      setStatus(`Centered "${part.name}" on Z=0.`);
+    }
+  };
+
+  el.vertAlignButtons.querySelectorAll('button').forEach((btn) => {
+    btn.onclick = () => {
+      if (!canEdit() || selectedVerts.size < 2) return;
+      const axis = btn.dataset.valign;
+      pushUndo();
+      const count = alignVertices(model, Array.from(selectedVerts), axis);
+      refreshGeometry(true);
+      setStatus(`Aligned ${count} vertices on ${axis.toUpperCase()}.`);
+    };
+  });
 
   el.btnMoveXN.onclick = () => nudgeActivePart(0, -1);
   el.btnMoveXP.onclick = () => nudgeActivePart(0,  1);
@@ -1420,11 +1825,13 @@ async function init() {
   for (const [axis, input] of [[0, el.vertX], [1, el.vertY], [2, el.vertZ]]) {
     input.onchange = () => {
       if (!canEdit() || selectedVerts.size !== 1 || primaryVertex < 0) return;
+      const part = getActivePart();
+      const pv = (coordSpace === 'local' && part) ? part.pivot : [0, 0, 0];
       const next = [...model.vertices[primaryVertex]];
       const parsed = Number(input.value);
       if (!Number.isFinite(parsed)) return;
       pushUndo();
-      next[axis] = parsed;
+      next[axis] = parsed + pv[axis];
       movePrimaryVertex(next, mirrorVertex);
     };
   }
@@ -1496,6 +1903,142 @@ async function init() {
     el.turretAngleVal.textContent = `${deg}°`;
   };
 
+  // Wire precision popover triggers for Group A/B/C static controls.
+  bindPrecisionTrigger(el.turretAngleVal, precisionPop, () => ({
+    label: 'Preview › Turret Aim (°)',
+    min: -180,
+    max: 180,
+    coarseStep: 5,
+    get: () => (turretAngleRad * 180) / Math.PI,
+    set: (deg) => {
+      turretAngleRad = (deg * Math.PI) / 180;
+      el.turretAngle.value = String(deg);
+      el.turretAngleVal.textContent = `${Math.round(deg * 10) / 10}°`;
+    },
+  }));
+  bindPrecisionTrigger(el.colorAlphaVal, precisionPop, () => (isLockOwner ? {
+    label: `Color #${activeColorIdx} › Alpha`,
+    min: 0.05,
+    max: 1,
+    coarseStep: 0.05,
+    onBeforeEdit: pushUndo,
+    get: () => model.palette[activeColorIdx][3],
+    set: (a) => {
+      model.palette[activeColorIdx][3] = a;
+      el.colorAlpha.value = String(a);
+      el.colorAlphaVal.textContent = a.toFixed(2);
+      renderPalette();
+      refreshGeometry(true);
+    },
+  } : null));
+  bindPrecisionTrigger(el.refOffsetXVal, precisionPop, () => ({
+    label: 'Reference › Offset X',
+    min: -5,
+    max: 5,
+    coarseStep: 0.1,
+    get: () => refOffsetX,
+    set: (x) => {
+      refOffsetX = x;
+      el.refOffsetX.value = String(x);
+      el.refOffsetXVal.textContent = x.toFixed(2);
+      if (refModel) renderer.uploadReference(refModel, refOffsetX);
+    },
+  }));
+
+  // Click labels of Vertex X/Y/Z, Pos X/Y/Z, Pivot X/Y/Z, and Size W/H/D to summon exact precision editor.
+  function labelSpanFor(input) {
+    const first = input.parentElement?.firstChild;
+    if (!first) return null;
+    if (first.nodeType === 3) {
+      const span = document.createElement('span');
+      span.textContent = first.textContent.trim();
+      input.parentElement.replaceChild(span, first);
+      return span;
+    }
+    return first;
+  }
+
+  for (const [axis, input, axisName] of [[0, el.vertX, 'X'], [1, el.vertY, 'Y'], [2, el.vertZ, 'Z']]) {
+    bindPrecisionTrigger(labelSpanFor(input), precisionPop, () => {
+      if (!isLockOwner || selectedVerts.size !== 1 || primaryVertex < 0) return null;
+      const part = getActivePart();
+      const pv = () => ((coordSpace === 'local' && part) ? part.pivot[axis] : 0);
+      return {
+        label: `Vertex #${primaryVertex} › ${axisName} (${coordSpace})`,
+        coarseStep: 0.05,
+        onBeforeEdit: pushUndo,
+        get: () => model.vertices[primaryVertex][axis] - pv(),
+        set: (val) => {
+          model.vertices[primaryVertex][axis] = val + pv();
+          if (mirrorEnabled && mirrorVertex >= 0 && mirrorVertex < model.vertices.length) {
+            const m = model.vertices[mirrorVertex];
+            m[0] = -model.vertices[primaryVertex][0];
+            m[1] = model.vertices[primaryVertex][1];
+            m[2] = model.vertices[primaryVertex][2];
+          }
+          refreshGeometry(true);
+        },
+      };
+    });
+  }
+  for (const [axis, input, axisName] of [[0, el.posX, 'X'], [1, el.posY, 'Y'], [2, el.posZ, 'Z']]) {
+    bindPrecisionTrigger(labelSpanFor(input), precisionPop, () => {
+      const part = getActivePart();
+      if (!isLockOwner || !part) return null;
+      return {
+        label: `${part.name} › Pos ${axisName}`,
+        coarseStep: 0.05,
+        onBeforeEdit: pushUndo,
+        get: () => part.pivot[axis],
+        set: (val) => {
+          const delta = [0, 0, 0];
+          delta[axis] = val - part.pivot[axis];
+          movePart(model, part.id, delta, 'part');
+          refreshGeometry(true);
+        },
+      };
+    });
+  }
+  for (const [axis, input, axisName] of [[0, el.pivX, 'X'], [1, el.pivY, 'Y'], [2, el.pivZ, 'Z']]) {
+    bindPrecisionTrigger(labelSpanFor(input), precisionPop, () => {
+      const part = getActivePart();
+      if (!isLockOwner || !part) return null;
+      return {
+        label: `${part.name} › Pivot ${axisName}`,
+        coarseStep: 0.05,
+        onBeforeEdit: pushUndo,
+        get: () => part.pivot[axis],
+        set: (val) => {
+          part.pivot[axis] = val;
+          refreshGeometry(true);
+        },
+      };
+    });
+  }
+  for (const [axis, input, axisName] of [['x', el.sizeX, 'W (X)'], ['y', el.sizeY, 'H (Y)'], ['z', el.sizeZ, 'D (Z)']]) {
+    bindPrecisionTrigger(input.parentElement?.firstChild?.nodeType === 3 ? (() => {
+      const span = document.createElement('span');
+      span.textContent = input.parentElement.firstChild.textContent.trim();
+      input.parentElement.replaceChild(span, input.parentElement.firstChild);
+      return span;
+    })() : null, precisionPop, () => {
+      const part = getActivePart();
+      const b = part ? getPartBounds(model, part.id) : null;
+      if (!isLockOwner || !part || !b) return null;
+      const idx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+      return {
+        label: `${part.name} › Size ${axisName}`,
+        min: 0.01,
+        coarseStep: 0.1,
+        onBeforeEdit: pushUndo,
+        get: () => getPartBounds(model, part.id)?.size[idx] ?? 0,
+        set: (val) => {
+          if (setPartSize(model, part.id, axis, val)) refreshGeometry(true);
+        },
+      };
+    });
+  }
+
   // Drag-and-drop JSON loading onto the viewport.
   canvas.addEventListener('dragover', (e) => e.preventDefault());
   canvas.addEventListener('drop', async (e) => {
@@ -1509,18 +2052,15 @@ async function init() {
     }
   });
 
-  // Pick a vertex restricted to visible/isolated part vertices when active.
-  function pickVisibleVertex(p) {
-    const visible = getVisibleVertexSet();
-    if (!visible) {
-      return pickVertexScreen(model, p.x, p.y, lastViewProj, p.w, p.h, 16 * devicePixelRatio);
-    }
+  // Pick the closest vertex belonging to (or excluded from) the active part in screen space.
+  function pickFilteredVertex(p, memberSet, exclude = false) {
     let bestIdx = -1;
     let bestDist = Infinity;
     const radius = 16 * devicePixelRatio;
-    for (const i of visible) {
+    for (let i = 0; i < model.vertices.length; i++) {
+      const inSet = memberSet.has(i);
+      if (exclude ? inSet : !inSet) continue;
       const v = model.vertices[i];
-      if (!v) continue;
       const x = lastViewProj[0] * v[0] + lastViewProj[4] * v[1] + lastViewProj[8] * v[2] + lastViewProj[12];
       const y = lastViewProj[1] * v[0] + lastViewProj[5] * v[1] + lastViewProj[9] * v[2] + lastViewProj[13];
       const w = lastViewProj[3] * v[0] + lastViewProj[7] * v[1] + lastViewProj[11] * v[2] + lastViewProj[15];
@@ -1532,6 +2072,15 @@ async function init() {
       }
     }
     return bestIdx;
+  }
+
+  // Pick a vertex restricted to visible/isolated part vertices when active.
+  function pickVisibleVertex(p) {
+    const visible = getVisibleVertexSet();
+    if (!visible) {
+      return pickVertexScreen(model, p.x, p.y, lastViewProj, p.w, p.h, 16 * devicePixelRatio);
+    }
+    return pickFilteredVertex(p, visible, false);
   }
 
   // Pointer interaction: orbit, pan, gizmo drag, freehand vertex drag, stitch, one-shot pick, and paint.
@@ -1590,6 +2139,25 @@ async function init() {
       dragMode = e.shiftKey ? 'pan' : 'orbit';
       canvas.classList.add('dragging');
       return;
+    }
+
+    if (snapVertMode && !swarmMode) {
+      const part = getActivePart();
+      if (part) {
+        const partSet = new Set(getPartVertexIndices(model, part.id));
+        const hitSrc = pickFilteredVertex(p, partSet, false);
+        if (hitSrc >= 0) {
+          if (!canEdit()) return;
+          pushUndo();
+          snapSourceIdx = hitSrc;
+          snapTargetIdx = -1;
+          snapStartModel = cloneModel(model);
+          dragMode = 'vert-snap';
+          canvas.classList.add('dragging');
+          setStatus(`Snapping from vertex #${hitSrc} — drag onto another part's corner.`);
+          return;
+        }
+      }
     }
 
     if (oneShotPick && !swarmMode) {
@@ -1718,6 +2286,47 @@ async function init() {
       }
     }
 
+    if (activeTool === 'split' && !swarmMode) {
+      const iso = getEffectiveIsolateMode();
+      const filterPart = (iso !== 'all' && getActivePart()) ? getActivePart().id : -1;
+      const edge = pickEdgeScreen(model, p.x, p.y, lastViewProj, p.w, p.h, filterPart, 16 * devicePixelRatio);
+      if (edge) {
+        if (!canEdit()) return;
+        pushUndo();
+        const midIdx = splitEdge(model, edge.u, edge.v, mirrorEnabled);
+        if (midIdx >= 0) {
+          selectedVerts = new Set([midIdx]);
+          primaryVertex = midIdx;
+          hoveredEdge = null;
+          refreshGeometry(true);
+          setStatus(`Split edge ${edge.u}–${edge.v} → vertex #${midIdx} ready to pull.`);
+        }
+        return;
+      }
+    }
+
+    if (activeTool === 'poke' && !swarmMode) {
+      const invVP = invertMat4(lastViewProj);
+      if (invVP) {
+        const iso = getEffectiveIsolateMode();
+        const filterPart = (iso !== 'all' && getActivePart()) ? getActivePart().id : -1;
+        const triIdx = pickTriangle(model, unprojectRay(p.x, p.y, p.w, p.h, invVP), filterPart);
+        if (triIdx >= 0) {
+          if (!canEdit()) return;
+          pushUndo();
+          const newIdx = pokeFace(model, triIdx, mirrorEnabled);
+          if (newIdx >= 0) {
+            selectedVerts = new Set([newIdx]);
+            primaryVertex = newIdx;
+            hoveredTri = -1;
+            refreshGeometry(true);
+            setStatus(`Poked face #${triIdx} → vertex #${newIdx} ready to pull.`);
+          }
+          return;
+        }
+      }
+    }
+
     if (activeTool === 'paint' && !swarmMode) {
       const invVP = invertMat4(lastViewProj);
       if (invVP) {
@@ -1766,6 +2375,30 @@ async function init() {
       cam.target[0] -= (basis.xAxis[0] * dx - basis.yAxis[0] * dy) * scale;
       cam.target[1] -= (basis.xAxis[1] * dx - basis.yAxis[1] * dy) * scale;
       cam.target[2] -= (basis.xAxis[2] * dx - basis.yAxis[2] * dy) * scale;
+      return;
+    }
+
+    if (dragMode === 'vert-snap' && snapStartModel && snapSourceIdx >= 0) {
+      const part = getActivePart();
+      if (!part) return;
+      const srcBaseSet = new Set(getPartVertexIndices(snapStartModel, part.id));
+      // Search target vertices on all OTHER parts using baseline coordinates so the part never snaps to itself.
+      const savedModel = model;
+      model = snapStartModel;
+      const hitDst = pickFilteredVertex(p, srcBaseSet, true);
+      model = cloneModel(snapStartModel);
+      if (hitDst >= 0) {
+        const srcPos = snapStartModel.vertices[snapSourceIdx];
+        const dstPos = snapStartModel.vertices[hitDst];
+        const delta = [dstPos[0] - srcPos[0], dstPos[1] - srcPos[1], dstPos[2] - srcPos[2]];
+        movePart(model, part.id, delta, 'part');
+        snapTargetIdx = hitDst;
+        refreshGeometry(true);
+        setStatus(`Snapped "${part.name}" #${snapSourceIdx} → #${hitDst}.`);
+      } else {
+        snapTargetIdx = -1;
+        model = savedModel;
+      }
       return;
     }
 
@@ -1847,8 +2480,32 @@ async function init() {
       canvas.style.cursor = '';
     }
 
-    if ((activeTool === 'vertex' || activeTool === 'stitch') && !swarmMode) {
-      const hover = pickVisibleVertex(p);
+    if (!dragMode && !swarmMode && activeTool === 'split' && !oneShotPick) {
+      const iso = getEffectiveIsolateMode();
+      const filterPart = (iso !== 'all' && getActivePart()) ? getActivePart().id : -1;
+      hoveredEdge = pickEdgeScreen(model, p.x, p.y, lastViewProj, p.w, p.h, filterPart, 16 * devicePixelRatio);
+    } else if (!dragMode) {
+      hoveredEdge = null;
+    }
+
+    if (!dragMode && !swarmMode && (oneShotPick || activeTool === 'paint' || activeTool === 'poke')) {
+      const invVP = invertMat4(lastViewProj);
+      if (invVP) {
+        const iso = getEffectiveIsolateMode();
+        const filterPart = (!oneShotPick && iso !== 'all' && getActivePart()) ? getActivePart().id : -1;
+        hoveredTri = pickTriangle(model, unprojectRay(p.x, p.y, p.w, p.h, invVP), filterPart);
+      } else {
+        hoveredTri = -1;
+      }
+    } else if (!dragMode) {
+      hoveredTri = -1;
+    }
+
+    if ((activeTool === 'vertex' || activeTool === 'stitch' || snapVertMode) && !swarmMode) {
+      const hover = snapVertMode && getActivePart()
+        ? pickFilteredVertex(p, new Set(getPartVertexIndices(model, getActivePart().id)), false)
+        : pickVisibleVertex(p);
+      if (snapVertMode && !dragMode) snapSourceIdx = hover;
       if (hover !== hoveredVertex) {
         hoveredVertex = hover;
         renderer.uploadMarkers(model, selectedVerts, mirrorVertex, hoveredVertex, stitchVerts, getVisibleVertexSet());
@@ -1865,6 +2522,11 @@ async function init() {
       updateGeometryPanels();
     }
     pendingOrbitClear = false;
+    if (dragMode === 'vert-snap') {
+      snapStartModel = null;
+      snapSourceIdx = -1;
+      snapTargetIdx = -1;
+    }
     dragMode = null;
     gizmoAxis = null;
     gizmoStartModel = null;
@@ -1882,7 +2544,13 @@ async function init() {
   updateHistoryButtons();
   syncLauncherButtons();
   refreshGeometry(false);
-  library.refresh().then(refreshLibraryUI);
+  library.refresh().then(() => {
+    // Drop a stale link if the saved entry was deleted from IndexedDB externally.
+    if (library.activeId && !library.entries.some((e) => e.id === library.activeId)) {
+      setActiveLibraryId(null);
+    }
+    refreshLibraryUI();
+  });
 
   // Main render loop.
   let lastTime = performance.now();
@@ -1930,15 +2598,16 @@ async function init() {
     }
 
     const size = renderer.ensureSize();
-    lastViewProj = makeViewProj(cam, size.width / size.height);
+    lastViewProj = makeViewProj(cam, size.width / size.height, orthoMode);
 
-    const editRestPose = activeTool !== 'orbit' && !swarmMode;
+    const editRestPose = (activeTool !== 'orbit' || oneShotPick || snapVertMode) && !swarmMode;
     const gizmoSpec = getGizmoSpec();
     if (gizmoSpec) {
       renderer.uploadGizmo(buildGizmoLines(gizmoSpec.mode, gizmoSpec.origin, gizmoSpec.size, hoveredGizmoAxis));
     } else {
       renderer.uploadGizmo(null);
     }
+    renderer.uploadPreview((editRestPose && !cleanShotMode) ? buildPreviewLines() : null);
 
     renderer.render({
       viewProj: lastViewProj,
@@ -1948,11 +2617,11 @@ async function init() {
       turretAngle: turretAngleRad,
       restPose: editRestPose,
       activeCount,
-      showGrid,
-      showWire,
-      showVertices,
-      showPivot: editRestPose && !gizmoSpec,
-      showGizmo: Boolean(gizmoSpec),
+      showGrid: showGrid && !cleanShotMode,
+      showWire: showWire && !cleanShotMode,
+      showVertices: showVertices && !cleanShotMode,
+      showPivot: editRestPose && !gizmoSpec && !cleanShotMode,
+      showGizmo: Boolean(gizmoSpec) && !cleanShotMode,
     });
 
     requestAnimationFrame(frame);

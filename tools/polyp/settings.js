@@ -34,10 +34,23 @@ export function saveSettings(settings) {
   }
 }
 
-// Apply saved binding overrides onto an ActionRegistry (mapping trigger -> actionId[]).
+// Apply saved binding overrides onto an ActionRegistry while preserving defaults for newly added actions.
 export function applySavedBindings(registry, savedBindings) {
   if (!savedBindings) return;
-  registry.bindings = new Map();
+  const customizedActions = new Set();
+  for (const list of Object.values(savedBindings)) {
+    if (!Array.isArray(list)) continue;
+    for (const actionId of list) customizedActions.add(actionId);
+  }
+
+  // Remove default bindings only for actions present in the saved snapshot.
+  const next = new Map();
+  for (const [trigger, list] of registry.bindings.entries()) {
+    const kept = list.filter((id) => !customizedActions.has(id));
+    if (kept.length > 0) next.set(trigger, kept);
+  }
+  registry.bindings = next;
+
   for (const [trigger, list] of Object.entries(savedBindings)) {
     if (!Array.isArray(list)) continue;
     for (const actionId of list) {
@@ -364,7 +377,7 @@ export class SettingsModal {
     }
     if (MODIFIER_CODES.has(e.code)) return;
 
-    const hasMod = e.ctrlKey || e.metaKey || e.altKey;
+    const hasMod = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
     const token = hasMod ? buildKeyCombo(e) : normalizeKeyStep(e);
     if (this.capturedSteps.length < 3) {
       this.capturedSteps.push(token);

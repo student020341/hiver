@@ -117,7 +117,7 @@ export function createKeyRouter({
     }
 
     // 5. Start a new sequence when a bare key matches a registered sequence prefix.
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && registry.hasSequencePrefix([keyStep])) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && registry.hasSequencePrefix([keyStep])) {
       e.preventDefault();
       e.stopPropagation();
       pendingSequence = [keyStep];

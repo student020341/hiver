@@ -1,5 +1,5 @@
 import { MODEL_WGSL, LINE_WGSL, MARKER_WGSL } from './shader.js';
-import { MAX_PARTS, buildRenderGeometry, buildPartBufferData } from './model.js';
+import { MAX_PARTS, buildRenderGeometry, buildPartBufferData, buildReferenceGeometry } from './model.js';
 
 const MAX_INSTANCES = 4000;
 const FLOATS_PER_INSTANCE = 8;
@@ -202,6 +202,10 @@ export async function createRenderer(canvas, onGpuError = null) {
   let pivotCount = 0;
   let gizmoBuffer = null;
   let gizmoCount = 0;
+  let previewBuffer = null;
+  let previewCount = 0;
+  let refBuffer = null;
+  let refCount = 0;
 
   let partCount = 1;
   let opaqueBuffer = null;
@@ -245,6 +249,34 @@ export async function createRenderer(canvas, onGpuError = null) {
     pivotCount = 6;
   }
 
+  // Upload faint side-by-side or overlay reference model buffer (null clears it).
+  function uploadReference(refModel, offsetX = 0) {
+    if (refBuffer) {
+      refBuffer.destroy();
+      refBuffer = null;
+    }
+    const geo = buildReferenceGeometry(refModel, offsetX);
+    refCount = geo.count;
+    if (refCount > 0) {
+      refBuffer = createVertexBuffer(device, geo.data);
+    }
+  }
+
+  // Upload line-list geometry for hover outlines, poke split previews, and vertex-snap tethers.
+  function uploadPreview(lineData) {
+    if (!lineData || lineData.length === 0) {
+      previewCount = 0;
+      return;
+    }
+    previewCount = lineData.length / 7;
+    if (!previewBuffer || previewBuffer.size < lineData.byteLength) {
+      if (previewBuffer) previewBuffer.destroy();
+      previewBuffer = createVertexBuffer(device, lineData);
+    } else {
+      device.queue.writeBuffer(previewBuffer, 0, lineData);
+    }
+  }
+
   // Upload line-list geometry for the active 3D Move/Rotate gizmo overlay.
   function uploadGizmo(lineData) {
     if (!lineData || lineData.length === 0) {
@@ -275,24 +307,10 @@ export async function createRenderer(canvas, onGpuError = null) {
     translucentCount = geo.translucentCount;
     translucentBuffer = translucentCount > 0 ? createVertexBuffer(device, geo.translucent) : null;
 
-    // Color wireframe edges uniformly with slight translucency.
+    // Wireframe buffer is pre-colored per active/inactive part by buildRenderGeometry.
     if (wireBuffer) wireBuffer.destroy();
     wireCount = geo.wireCount;
-    if (wireCount > 0) {
-      const wireColored = new Float32Array(wireCount * 7);
-      for (let i = 0; i < wireCount; i++) {
-        wireColored[i * 7 + 0] = geo.wire[i * 3 + 0];
-        wireColored[i * 7 + 1] = geo.wire[i * 3 + 1];
-        wireColored[i * 7 + 2] = geo.wire[i * 3 + 2];
-        wireColored[i * 7 + 3] = 0.78;
-        wireColored[i * 7 + 4] = 0.90;
-        wireColored[i * 7 + 5] = 1.00;
-        wireColored[i * 7 + 6] = 0.45;
-      }
-      wireBuffer = createVertexBuffer(device, wireColored);
-    } else {
-      wireBuffer = null;
-    }
+    wireBuffer = wireCount > 0 ? createVertexBuffer(device, geo.wire) : null;
   }
 
   // Rebuild screen-space marker buffer highlighting selected group, mirror, hovered, and stitch vertices.
@@ -450,6 +468,14 @@ export async function createRenderer(canvas, onGpuError = null) {
       pass.draw(translucentCount, activeCount);
     }
 
+    // Draw reference ghost/scale model in single-model edit rest pose so it never inherits active part motion.
+    if (activeCount === 1 && restPose && refBuffer && refCount > 0) {
+      pass.setPipeline(translucentPipeline);
+      pass.setBindGroup(0, modelBindGroup);
+      pass.setVertexBuffer(0, refBuffer);
+      pass.draw(refCount, 1);
+    }
+
     // Wireframe, pivot crosshair, and vertex markers only overlay single-model view.
     if (activeCount === 1) {
       if (showWire && wireBuffer && wireCount > 0) {
@@ -463,6 +489,12 @@ export async function createRenderer(canvas, onGpuError = null) {
         pass.setBindGroup(0, lineBindGroup);
         pass.setVertexBuffer(0, pivotBuffer);
         pass.draw(pivotCount);
+      }
+      if (previewBuffer && previewCount > 0) {
+        pass.setPipeline(overlayLinePipeline);
+        pass.setBindGroup(0, lineBindGroup);
+        pass.setVertexBuffer(0, previewBuffer);
+        pass.draw(previewCount);
       }
       if (showGizmo && gizmoBuffer && gizmoCount > 0) {
         pass.setPipeline(overlayLinePipeline);
@@ -487,6 +519,8 @@ export async function createRenderer(canvas, onGpuError = null) {
     setGrid,
     uploadPivotMarker,
     uploadGizmo,
+    uploadPreview,
+    uploadReference,
     uploadModel,
     uploadMarkers,
     ensureSize,

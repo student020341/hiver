@@ -1,6 +1,7 @@
 import { normalizeModel, serializeModel } from './model.js';
 
 const AUTOSAVE_KEY = 'polyp:autosave:v1';
+const ACTIVE_LIB_KEY = 'polyp:active-library-id:v1';
 const LOCK_KEY = 'polyp:edit-lock:v1';
 const LOCK_TTL_MS = 4000;
 const HEARTBEAT_MS = 1200;
@@ -130,6 +131,28 @@ export function loadAutosave() {
     const raw = localStorage.getItem(AUTOSAVE_KEY);
     if (!raw) return null;
     return normalizeModel(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+// Persist which IndexedDB library entry the working copy is linked to (null if unlinked).
+export function saveActiveLibraryId(id) {
+  try {
+    if (id) {
+      localStorage.setItem(ACTIVE_LIB_KEY, id);
+    } else {
+      localStorage.removeItem(ACTIVE_LIB_KEY);
+    }
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
+// Restore the linked IndexedDB library entry ID from the previous session.
+export function loadActiveLibraryId() {
+  try {
+    return localStorage.getItem(ACTIVE_LIB_KEY) || null;
   } catch {
     return null;
   }
