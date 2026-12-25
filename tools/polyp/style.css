@@ -896,6 +896,113 @@ input[type="range"] { accent-color: var(--accent); }
   text-align: center;
 }
 
+/* Video recording crop region overlay & controls */
+.crop-overlay {
+  position: fixed;
+  z-index: 70;
+  border: 2px dashed rgba(74, 222, 128, 0.92);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.48);
+  cursor: move;
+  touch-action: none;
+}
+
+/* Invisible bounds kept in DOM during Chromium native Region Capture. */
+.crop-overlay.capturing {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+}
+
+.crop-overlay.capturing .crop-label,
+.crop-overlay.capturing .crop-handle {
+  display: none !important;
+}
+
+.crop-label {
+  position: absolute;
+  top: -22px;
+  left: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(14, 17, 22, 0.88);
+  color: var(--accent);
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--accent);
+  border: 1px solid #0b0f14;
+  border-radius: 2px;
+}
+
+.crop-nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.crop-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.crop-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.crop-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+
+.rec-live-pill {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 95;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.92);
+  border: 1px solid var(--danger);
+  color: #fecaca;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rec-btn {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+  font-weight: 600;
+}
+
+.rec-btn.recording {
+  background: rgba(220, 38, 38, 0.45);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.rec-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.rec-video {
+  width: 100%;
+  max-height: 160px;
+  border-radius: 5px;
+  background: #000;
+}
+
+.trim-row {
+  display: grid;
+  grid-template-columns: 24px 1fr 34px 44px;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+}
+
+.trim-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
 #error {
   position: fixed;
   inset: 0;

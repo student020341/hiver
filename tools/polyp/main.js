@@ -72,6 +72,7 @@ import { WindowManager } from './windows.js';
 import { CommandPalette } from './palette.js';
 import { ConfirmDialog } from './confirm.js';
 import { PrecisionPopover, bindPrecisionTrigger } from './precision.js';
+import { CaptureController, pickMimeType, ensureFiniteDuration } from './capture.js';
 import { ModelLibrary, renderLibraryList } from './library.js';
 import {
   loadSettings,
@@ -105,6 +106,7 @@ const WINDOW_DEFS = [
   { id: 'modelMotion', elId: 'win-model-motion', title: 'Model Signals', key: 'KeyS', x: 816, y: 20, w: 258, open: false },
   { id: 'display', elId: 'win-display', title: 'Display', key: 'KeyD', x: 816, y: 295, w: 244, open: false },
   { id: 'library', elId: 'win-library', title: 'Library', key: 'KeyL', x: 548, y: 495, w: 268, open: false },
+  { id: 'record', elId: 'win-record', title: 'Record', key: 'KeyR', x: 816, y: 480, w: 272, open: false },
 ];
 
 // Initialize WebGPU renderer, modular command/window spine, and viewport interaction loop.
@@ -235,6 +237,26 @@ async function init() {
     btnLibSave: document.getElementById('btn-lib-save'),
     btnLibSaveCopy: document.getElementById('btn-lib-save-copy'),
     libList: document.getElementById('lib-list'),
+    recLivePill: document.getElementById('rec-live-pill'),
+    recFormat: document.getElementById('rec-format'),
+    recMode: document.getElementById('rec-mode'),
+    recFps: document.getElementById('rec-fps'),
+    recDurRow: document.getElementById('rec-dur-row'),
+    recDuration: document.getElementById('rec-duration'),
+    chkRecCrop: document.getElementById('chk-rec-crop'),
+    btnRecCropReset: document.getElementById('btn-rec-crop-reset'),
+    recFormatNote: document.getElementById('rec-format-note'),
+    btnRecToggle: document.getElementById('btn-rec-toggle'),
+    recPreviewBox: document.getElementById('rec-preview-box'),
+    recPreviewVideo: document.getElementById('rec-preview-video'),
+    recTrimIn: document.getElementById('rec-trim-in'),
+    recTrimOut: document.getElementById('rec-trim-out'),
+    btnSetIn: document.getElementById('btn-set-in'),
+    btnSetOut: document.getElementById('btn-set-out'),
+    recInVal: document.getElementById('rec-in-val'),
+    recOutVal: document.getElementById('rec-out-val'),
+    btnRecSaveFull: document.getElementById('btn-rec-save-full'),
+    btnRecExportTrim: document.getElementById('btn-rec-export-trim'),
     uiHiddenPill: document.getElementById('ui-hidden-pill'),
     seqHud: document.getElementById('seq-hud'),
     isolateButtons: document.getElementById('isolate-buttons'),
@@ -470,9 +492,10 @@ async function init() {
     }
   }
 
-  // Update footer status text.
+  // Update footer status text (also mirror to tooltip when truncated).
   function setStatus(msg) {
     el.status.textContent = msg;
+    el.status.title = msg;
   }
 
   // Toggle all editor chrome on/off for clean uninterrupted viewing/gizmo editing.
@@ -1361,6 +1384,142 @@ async function init() {
     onSettingsChange: () => syncResetButton(),
   });
   syncResetButton();
+
+  // Initialize tab video recorder with native Region Capture crop, turntable orbit, and trimmer.
+  let turntableBaseYaw = 0;
+  const capture = new CaptureController({
+    onStatus: (msg) => setStatus(msg),
+    onAfterRecord: () => {
+      if (uiHidden) setUiHidden(false);
+      winMgr.open('record');
+      syncLauncherButtons();
+    },
+    onTurntableStart: () => {
+      turntableBaseYaw = cam.yaw;
+    },
+    onTurntableStep: (p) => {
+      cam.yaw = turntableBaseYaw + p * Math.PI * 2;
+    },
+    onTurntableEnd: () => {
+      cam.yaw = turntableBaseYaw;
+    },
+  });
+
+  // Sync recording button, floating stop pill, and preview player whenever capture state updates.
+  let lastPreviewUrl = null;
+  function syncFormatNote() {
+    const picked = pickMimeType(el.recFormat.value);
+    el.recFormatNote.textContent = `→ .${picked.ext}`;
+    el.recDurRow.classList.toggle('hidden', el.recMode.value !== 'turntable');
+  }
+  function fmtElapsed(sec) {
+    const s = Math.floor(sec);
+    const m = Math.floor(s / 60);
+    return `${m}:${String(s % 60).padStart(2, '0')}`;
+  }
+  capture.onChange(async (cap) => {
+    const active = cap.isRecording;
+    el.btnRecToggle.textContent = active ? '■ Stop Recording' : '● Start Recording';
+    el.btnRecToggle.classList.toggle('recording', active);
+    el.btnRecToggle.disabled = cap.isTrimming;
+    el.btnRecExportTrim.disabled = cap.isTrimming || active;
+    el.btnRecSaveFull.disabled = cap.isTrimming || active || !cap.recordedBlob;
+    el.recLivePill.classList.toggle('hidden', !active);
+    if (active) {
+      el.recLivePill.textContent = `● REC ${fmtElapsed(cap.elapsedSec)} · Stop`;
+    }
+
+    if (cap.recordedUrl && cap.recordedUrl !== lastPreviewUrl && !active) {
+      lastPreviewUrl = cap.recordedUrl;
+      el.recPreviewBox.classList.remove('hidden');
+      el.recPreviewVideo.src = cap.recordedUrl;
+      await new Promise((res) => { el.recPreviewVideo.onloadedmetadata = res; });
+      const dur = await ensureFiniteDuration(el.recPreviewVideo);
+      const safeDur = Math.max(0.2, Math.round(dur * 100) / 100);
+      el.recTrimIn.max = String(safeDur);
+      el.recTrimOut.max = String(safeDur);
+      el.recTrimIn.value = '0';
+      el.recTrimOut.value = String(safeDur);
+      el.recInVal.textContent = '0.00s';
+      el.recOutVal.textContent = `${safeDur.toFixed(2)}s`;
+    }
+  });
+
+  function toggleRecording() {
+    if (capture.isRecording) {
+      capture.stop();
+      return;
+    }
+    capture.start({
+      format: el.recFormat.value,
+      fps: Number(el.recFps.value),
+      mode: el.recMode.value,
+      durationSec: Number(el.recDuration.value),
+      useCrop: el.chkRecCrop.checked,
+    });
+  }
+
+  el.recFormat.onchange = syncFormatNote;
+  el.recMode.onchange = syncFormatNote;
+  el.chkRecCrop.onchange = () => capture.crop.setVisible(el.chkRecCrop.checked);
+  el.btnRecCropReset.onclick = () => {
+    el.chkRecCrop.checked = true;
+    capture.crop.resetCentered();
+    capture.crop.setVisible(true);
+  };
+  el.btnRecToggle.onclick = toggleRecording;
+  el.recLivePill.onclick = () => capture.stop();
+  el.recTrimIn.oninput = () => {
+    let v = Number(el.recTrimIn.value);
+    const maxV = Number(el.recTrimOut.value) - 0.1;
+    if (v > maxV) { v = Math.max(0, maxV); el.recTrimIn.value = String(v); }
+    el.recInVal.textContent = `${v.toFixed(2)}s`;
+    el.recPreviewVideo.currentTime = v;
+  };
+  el.recTrimOut.oninput = () => {
+    let v = Number(el.recTrimOut.value);
+    const minV = Number(el.recTrimIn.value) + 0.1;
+    if (v < minV) { v = Math.min(Number(el.recTrimOut.max), minV); el.recTrimOut.value = String(v); }
+    el.recOutVal.textContent = `${v.toFixed(2)}s`;
+    el.recPreviewVideo.currentTime = v;
+  };
+  el.btnSetIn.onclick = () => {
+    const t = Math.min(el.recPreviewVideo.currentTime || 0, Number(el.recTrimOut.value) - 0.1);
+    el.recTrimIn.value = String(Math.max(0, t));
+    el.recInVal.textContent = `${Math.max(0, t).toFixed(2)}s`;
+  };
+  el.btnSetOut.onclick = () => {
+    const t = Math.max(el.recPreviewVideo.currentTime || 0, Number(el.recTrimIn.value) + 0.1);
+    el.recTrimOut.value = String(Math.min(Number(el.recTrimOut.max), t));
+    el.recOutVal.textContent = `${Math.min(Number(el.recTrimOut.max), t).toFixed(2)}s`;
+  };
+  el.btnRecSaveFull.onclick = () => capture.saveFull(model.name || 'clip');
+  el.btnRecExportTrim.onclick = () => {
+    capture.exportTrim(
+      Number(el.recTrimIn.value),
+      Number(el.recTrimOut.value),
+      model.name || 'clip',
+      Number(el.recFps.value)
+    );
+  };
+  syncFormatNote();
+
+  registry.register({
+    id: 'record.toggle',
+    group: 'Record',
+    title: 'Start / Stop Recording',
+    description: 'Uses current Record window settings',
+    execute: toggleRecording,
+  });
+  registry.register({
+    id: 'record.toggleCrop',
+    group: 'Record',
+    title: 'Toggle Crop Region Overlay',
+    execute: () => {
+      el.chkRecCrop.checked = !el.chkRecCrop.checked;
+      capture.crop.setVisible(el.chkRecCrop.checked);
+    },
+  });
 
   // Library actions in Actions Palette.
   registry.register({

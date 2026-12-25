@@ -87,6 +87,7 @@
           <button data-win="modelMotion" type="button" title="W › S">Signals <kbd>S</kbd></button>
           <button data-win="display" type="button" title="W › D">Display <kbd>D</kbd></button>
           <button data-win="library" type="button" title="W › L">Library <kbd>L</kbd></button>
+          <button data-win="record" type="button" title="W › R">Record <kbd>R</kbd></button>
         </div>
       </section>
 
@@ -130,6 +131,9 @@
 
   <!-- Shown only when all editor UI is hidden -->
   <button id="ui-hidden-pill" type="button" class="ui-hidden-pill hidden">UI hidden — press H or click</button>
+
+  <!-- Floating stop pill visible even when UI is hidden during recording -->
+  <button id="rec-live-pill" type="button" class="rec-live-pill hidden">● REC 0:00 · Stop</button>
 
   <!-- Source nodes reparented into floating windows by WindowManager -->
   <div id="window-templates" class="hidden">
@@ -384,6 +388,65 @@
       </div>
       <div id="lib-list" class="lib-list"></div>
       <p class="hint">Browser IndexedDB — default Save/Load (Ctrl+S). Use Import/Export for JSON files.</p>
+    </div>
+
+    <div id="win-record" class="win-content">
+      <div class="inline-field">
+        <span>Format</span>
+        <select id="rec-format">
+          <option value="auto" selected>Auto (WebM/MP4)</option>
+          <option value="webm">WebM (VP9)</option>
+          <option value="mp4">MP4 (H.264)</option>
+        </select>
+      </div>
+      <div class="row-grid cols-2">
+        <select id="rec-mode" aria-label="Recording mode">
+          <option value="live" selected>Live Clip</option>
+          <option value="turntable">Turntable 360°</option>
+        </select>
+        <select id="rec-fps" aria-label="Frame rate">
+          <option value="30">30 FPS</option>
+          <option value="60" selected>60 FPS</option>
+        </select>
+      </div>
+      <div class="inline-field" id="rec-dur-row">
+        <span>Loop Length</span>
+        <select id="rec-duration">
+          <option value="3">3 sec</option>
+          <option value="4" selected>4 sec</option>
+          <option value="6">6 sec</option>
+          <option value="8">8 sec</option>
+        </select>
+      </div>
+      <div class="section-head">
+        <label class="check-row"><input id="chk-rec-crop" type="checkbox" /> Crop region</label>
+        <button id="btn-rec-crop-reset" type="button" class="mini">Center Crop</button>
+      </div>
+      <div class="section-head">
+        <span class="hint">Tip: press H or Shift+H during rec.</span>
+        <span id="rec-format-note" class="muted">→ .webm</span>
+      </div>
+      <button id="btn-rec-toggle" type="button" class="wide rec-btn">● Start Recording</button>
+
+      <div id="rec-preview-box" class="rec-preview-box hidden">
+        <video id="rec-preview-video" class="rec-video" controls muted playsinline></video>
+        <div class="trim-row">
+          <span class="muted">In</span>
+          <input id="rec-trim-in" type="range" min="0" max="1" step="0.02" value="0" />
+          <button id="btn-set-in" type="button" class="mini">Set</button>
+          <span id="rec-in-val" class="trim-val">0.00s</span>
+        </div>
+        <div class="trim-row">
+          <span class="muted">Out</span>
+          <input id="rec-trim-out" type="range" min="0" max="1" step="0.02" value="1" />
+          <button id="btn-set-out" type="button" class="mini">Set</button>
+          <span id="rec-out-val" class="trim-val">0.00s</span>
+        </div>
+        <div class="row-grid cols-2">
+          <button id="btn-rec-save-full" type="button">Save Full</button>
+          <button id="btn-rec-export-trim" type="button" class="active">Export Trim</button>
+        </div>
+      </div>
     </div>
   </div>
 

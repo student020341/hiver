@@ -386,7 +386,12 @@ export async function createRenderer(canvas, onGpuError = null) {
       height = h;
       canvas.width = w;
       canvas.height = h;
-      context.configure({ device, format, alphaMode: 'opaque' });
+      context.configure({
+        device,
+        format,
+        alphaMode: 'premultiplied',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
       if (depthTexture) depthTexture.destroy();
       depthTexture = device.createTexture({
         size: [w, h],
