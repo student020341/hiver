@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>polyp — low-poly shader modeler</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="error" class="hidden"></div>
+
+  <!-- Full-viewport 3D canvas always spans 100% of the browser window. -->
+  <canvas id="canvas"></canvas>
+
+  <!-- Subtle left-edge hover handle when the side rail is unpinned. -->
+  <div id="rail-edge" class="rail-edge ui-chrome" title="Hover to open rail"></div>
+
+  <!-- Slide-out hover / pinnable navigation rail -->
+  <aside id="rail" class="rail ui-chrome" aria-label="Editor rail">
+    <div class="rail-header">
+      <div class="brand">
+        <h1>polyp</h1>
+        <div class="brand-right">
+          <span id="lock-badge" class="badge owner">Editing</span>
+          <button id="btn-pin-rail" type="button" class="mini" title="Pin rail open (Tab)">Pin</button>
+        </div>
+      </div>
+      <div id="readonly-bar" class="readonly-bar hidden">
+        <span>Another tab edits.</span>
+        <button id="btn-claim-lock" type="button" class="mini">Take Lock</button>
+      </div>
+      <input id="model-name" type="text" value="drone" placeholder="model name" aria-label="Model name" />
+    </div>
+
+    <div class="rail-scroll">
+      <section class="rail-group">
+        <h2>File</h2>
+        <div class="row-grid cols-5">
+          <button id="btn-new" type="button" title="Start empty model">New</button>
+          <button id="btn-preset" type="button" title="Load drone preset">Drone</button>
+          <button id="btn-open" type="button" title="Open JSON file">Open</button>
+          <button id="btn-save" type="button" title="Save JSON (Ctrl+S)">Save</button>
+          <button id="btn-save-as" type="button" title="Save JSON as new file">As…</button>
+        </div>
+        <div class="row-grid cols-2">
+          <button id="btn-undo" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
+          <button id="btn-redo" type="button" title="Redo (Ctrl+Y)" disabled>Redo</button>
+        </div>
+      </section>
+
+      <section class="rail-group">
+        <h2>Tool</h2>
+        <div class="row-grid cols-3" id="tool-buttons">
+          <button data-tool="orbit" type="button" class="active">Orbit</button>
+          <button data-tool="move" type="button" title="Axis-locked 3D Move gizmo">Move</button>
+          <button data-tool="rotate" type="button" title="Axis-locked 3D Rotate gizmo">Rotate</button>
+          <button data-tool="vertex" type="button">Vertex</button>
+          <button data-tool="stitch" type="button">Stitch</button>
+          <button data-tool="paint" type="button">Paint</button>
+        </div>
+        <div class="row-grid cols-2">
+          <button id="btn-pick-part" type="button" title="One-shot part picker / deselect (Q)">Pick (Q)</button>
+          <button id="btn-toggle-gizmo" type="button" class="active" title="Toggle 3D axis gizmo overlay">Gizmo: On</button>
+        </div>
+      </section>
+
+      <section class="rail-group">
+        <div class="section-head">
+          <h2>Windows (W › …)</h2>
+          <div class="mini-actions">
+            <button id="btn-close-windows" type="button" class="mini" title="Close all windows (W › X)">Close</button>
+            <button id="btn-reset-layout" type="button" class="mini hidden" title="Reset floating window layout">Reset</button>
+          </div>
+        </div>
+        <div class="row-grid cols-2" id="win-launchers">
+          <button data-win="parts" type="button" title="W › M">Parts <kbd>M</kbd></button>
+          <button data-win="transform" type="button" title="W › T">Transform <kbd>T</kbd></button>
+          <button data-win="geometry" type="button" title="W › G">Geometry <kbd>G</kbd></button>
+          <button data-win="paint" type="button" title="W › P">Palette <kbd>P</kbd></button>
+          <button data-win="face" type="button" title="W › F">Face <kbd>F</kbd></button>
+          <button data-win="partMotion" type="button" title="W › A">Part Motion <kbd>A</kbd></button>
+          <button data-win="modelMotion" type="button" title="W › S">Signals <kbd>S</kbd></button>
+          <button data-win="display" type="button" title="W › D">Display <kbd>D</kbd></button>
+          <button data-win="library" type="button" title="W › L">Library <kbd>L</kbd></button>
+        </div>
+      </section>
+
+      <section class="rail-group">
+        <h2>Quick</h2>
+        <div class="row-grid cols-2">
+          <button id="btn-palette" type="button" title="Search actions (Space or Ctrl+Space)">Actions <kbd>Space</kbd></button>
+          <button id="btn-hide-ui" type="button" title="Hide all editor UI (H)">Hide UI <kbd>H</kbd></button>
+        </div>
+        <button id="btn-settings" type="button" class="wide" title="Settings &amp; Keybindings (Ctrl+,)">Settings &amp; Keys <kbd>Ctrl+,</kbd></button>
+      </section>
+    </div>
+
+    <div id="status" class="status">Ready</div>
+  </aside>
+
+  <!-- Floating windows layer -->
+  <div id="window-layer" class="window-layer ui-chrome"></div>
+
+  <!-- Camera quick-view pills -->
+  <div class="cam-pills ui-chrome" id="cam-pills">
+    <button data-cam="3d" type="button" title="Default 3D orbit view (R)">3D</button>
+    <button data-cam="front" type="button" title="Front (+Z) view">Front</button>
+    <button data-cam="side" type="button" title="Side (+X) view">Side</button>
+    <button data-cam="top" type="button" title="Top (+Y) view">Top</button>
+    <button data-cam="center" type="button" title="Recenter orbit target on origin">Center</button>
+  </div>
+
+  <!-- Viewport stats HUD -->
+  <div class="hud ui-chrome">
+    <span id="hud-stats">Verts: 8 | Tris: 12 | Parts: 1 | FPS: --</span>
+    <span class="hud-hint">Space: actions • Tab: rail • W›…: windows • W›X: close all • Ctrl+,: settings • H: hide UI</span>
+  </div>
+
+  <!-- Pending key sequence pill -->
+  <div id="seq-hud" class="seq-hud hidden"></div>
+
+  <!-- Shown only when all editor UI is hidden -->
+  <button id="ui-hidden-pill" type="button" class="ui-hidden-pill hidden">UI hidden — press H or click</button>
+
+  <!-- Source nodes reparented into floating windows by WindowManager -->
+  <div id="window-templates" class="hidden">
+    <div id="win-parts" class="win-content">
+      <div class="row-grid cols-3">
+        <button id="btn-add-part" type="button" title="Add empty part">+ Part</button>
+        <button id="btn-mirror-part" type="button" title="Clone part mirrored across X=0">Mirror</button>
+        <button id="btn-del-part" type="button" title="Delete active part and its faces">Del</button>
+      </div>
+      <select id="part-select" aria-label="Active part"></select>
+      <div class="part-meta">
+        <input id="part-name" type="text" placeholder="part name" aria-label="Part name" />
+        <select id="part-parent" aria-label="Parent part" title="Parent part"></select>
+      </div>
+      <div class="inline-field">
+        <span>View</span>
+        <div class="seg-group" id="isolate-buttons">
+          <button data-iso="all" type="button" class="active">All</button>
+          <button data-iso="ghost" type="button">Ghost</button>
+          <button data-iso="solo" type="button">Solo</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="win-transform" class="win-content">
+      <div class="inline-field">
+        <span>Target</span>
+        <div class="seg-group" id="target-buttons">
+          <button data-target="part" type="button" class="active" title="Move mesh and pivot together">Part</button>
+          <button data-target="mesh" type="button" title="Move mesh relative to pivot">Mesh</button>
+          <button data-target="pivot" type="button" title="Move only the pivot">Pivot</button>
+        </div>
+      </div>
+      <div class="row-grid cols-3 nudge-grid">
+        <button id="btn-move-xn" type="button">-X</button>
+        <button id="btn-move-yn" type="button">-Y</button>
+        <button id="btn-move-zn" type="button">-Z</button>
+        <button id="btn-move-xp" type="button">+X</button>
+        <button id="btn-move-yp" type="button">+Y</button>
+        <button id="btn-move-zp" type="button">+Z</button>
+      </div>
+      <div class="xyz-row">
+        <label>Piv X <input id="piv-x" type="number" step="0.05" /></label>
+        <label>Piv Y <input id="piv-y" type="number" step="0.05" /></label>
+        <label>Piv Z <input id="piv-z" type="number" step="0.05" /></label>
+      </div>
+      <div class="sub-label">Scale (part around pivot)</div>
+      <div class="row-grid cols-4 scale-grid">
+        <button data-scale="all:0.8" type="button">All−</button>
+        <button data-scale="x:0.8" type="button">X−</button>
+        <button data-scale="y:0.8" type="button">Y−</button>
+        <button data-scale="z:0.8" type="button">Z−</button>
+        <button data-scale="all:1.25" type="button">All+</button>
+        <button data-scale="x:1.25" type="button">X+</button>
+        <button data-scale="y:1.25" type="button">Y+</button>
+        <button data-scale="z:1.25" type="button">Z+</button>
+      </div>
+      <div class="sub-label">Rotate (±45°, Shift: ±15°)</div>
+      <div class="row-grid cols-3 nudge-grid">
+        <button id="btn-rot-xn" type="button">-X°</button>
+        <button id="btn-rot-yn" type="button">-Y°</button>
+        <button id="btn-rot-zn" type="button">-Z°</button>
+        <button id="btn-rot-xp" type="button">+X°</button>
+        <button id="btn-rot-yp" type="button">+Y°</button>
+        <button id="btn-rot-zp" type="button">+Z°</button>
+      </div>
+    </div>
+
+    <div id="win-geometry" class="win-content">
+      <div class="row-grid cols-4">
+        <button id="btn-prim-diamond" type="button">Diamond</button>
+        <button id="btn-prim-box" type="button">Box</button>
+        <button id="btn-prim-spire" type="button">Spire</button>
+        <button id="btn-prim-blob" type="button">Blob</button>
+      </div>
+      <div class="section-head">
+        <span class="muted">Vertices (Shift+Click multi)</span>
+        <span id="vert-info" class="muted">none</span>
+      </div>
+      <div class="row-grid cols-3">
+        <button id="btn-add-vert" type="button">+ Vert</button>
+        <button id="btn-dup-vert" type="button" disabled>Dup</button>
+        <button id="btn-del-vert" type="button" disabled>Del</button>
+      </div>
+      <div class="xyz-row">
+        <label>X <input id="vert-x" type="number" step="0.05" disabled /></label>
+        <label>Y <input id="vert-y" type="number" step="0.05" disabled /></label>
+        <label>Z <input id="vert-z" type="number" step="0.05" disabled /></label>
+      </div>
+      <div class="sub-label">Scale selected group (e.g. spire → cylinder)</div>
+      <div class="row-grid cols-4 scale-grid" id="vert-scale-buttons">
+        <button data-vscale="all:0.8" type="button" disabled>All−</button>
+        <button data-vscale="x:0.8" type="button" disabled>X−</button>
+        <button data-vscale="y:0.8" type="button" disabled>Y−</button>
+        <button data-vscale="z:0.8" type="button" disabled>Z−</button>
+        <button data-vscale="all:1.25" type="button" disabled>All+</button>
+        <button data-vscale="x:1.25" type="button" disabled>X+</button>
+        <button data-vscale="y:1.25" type="button" disabled>Y+</button>
+        <button data-vscale="z:1.25" type="button" disabled>Z+</button>
+      </div>
+      <div class="inline-field">
+        <span>Snap</span>
+        <select id="snap-step">
+          <option value="0">Off</option>
+          <option value="0.01">0.01</option>
+          <option value="0.05" selected>0.05</option>
+          <option value="0.1">0.10</option>
+          <option value="0.25">0.25</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="win-paint" class="win-content">
+      <div class="section-head">
+        <span class="muted">Active swatch</span>
+        <button id="btn-add-color" type="button" class="mini">+ Color</button>
+      </div>
+      <div id="swatch-grid" class="swatch-grid"></div>
+      <div class="color-edit">
+        <input id="color-picker" type="color" value="#38c759" aria-label="Swatch color" />
+        <label class="slider-inline">
+          <span>Alpha</span>
+          <input id="color-alpha" type="range" min="0.05" max="1" step="0.05" value="1" />
+          <span id="color-alpha-val">1.00</span>
+        </label>
+      </div>
+      <label class="check-row"><input id="chk-emissive" type="checkbox" /> Paint as emissive (unlit glow)</label>
+    </div>
+
+    <div id="win-face" class="win-content">
+      <div class="section-head">
+        <span class="muted">Triangle</span>
+        <span id="tri-info" class="muted">none</span>
+      </div>
+      <div class="row-grid cols-3">
+        <button id="btn-assign-tri" type="button" title="Move face to active part" disabled>To Part</button>
+        <button id="btn-flip-tri" type="button" title="Flip selected face winding" disabled>Flip</button>
+        <button id="btn-del-tri" type="button" title="Delete selected face" disabled>Del</button>
+      </div>
+      <p class="hint">In Paint tool, Alt+Click selects a face without repainting it.</p>
+    </div>
+
+    <div id="win-part-motion" class="win-content">
+      <div class="section-head">
+        <span class="muted">Part</span>
+        <span id="motion-part-name" class="accent-text">body</span>
+      </div>
+      <div class="inline-field">
+        <span>Operator</span>
+        <select id="part-motion-type">
+          <option value="none">none (rigid)</option>
+          <option value="sway">sway (wind/spire)</option>
+          <option value="pulse">pulse (squash/crawl)</option>
+          <option value="swing">swing (legs/wings)</option>
+          <option value="turret">turret (yaw aim)</option>
+          <option value="recoil">recoil (attack kick)</option>
+        </select>
+      </div>
+      <div id="part-motion-sliders" class="sliders"></div>
+    </div>
+
+    <div id="win-model-motion" class="win-content">
+      <div class="row-grid cols-4">
+        <button id="btn-idle" type="button">Idle</button>
+        <button id="btn-crawl" type="button" class="active">Crawl</button>
+        <button id="btn-attack" type="button">Attack</button>
+        <button id="btn-stagger" type="button">Stagger</button>
+      </div>
+      <button id="btn-swarm" type="button" class="wide">Swarm Preview: 1</button>
+      <div id="motion-sliders" class="sliders"></div>
+      <label class="slider-row">
+        <span>Turret Aim</span>
+        <input id="turret-angle" type="range" min="-180" max="180" step="5" value="0" />
+        <span id="turret-angle-val">0°</span>
+      </label>
+    </div>
+
+    <div id="win-display" class="win-content">
+      <div class="row-grid cols-3" id="light-buttons">
+        <button data-light="0" type="button">Unlit</button>
+        <button data-light="1" type="button" class="active">Game</button>
+        <button data-light="2" type="button">Bounce</button>
+      </div>
+      <div class="toggles">
+        <label><input id="chk-grid" type="checkbox" checked /> Grid</label>
+        <label><input id="chk-wire" type="checkbox" checked /> Wire</label>
+        <label><input id="chk-verts" type="checkbox" checked /> Verts</label>
+        <label><input id="chk-mirror" type="checkbox" checked /> X-Mirror</label>
+      </div>
+      <div class="inline-field">
+        <span>Grid</span>
+        <select id="grid-size">
+          <option value="4:0.5" selected>±4 (0.5 step)</option>
+          <option value="8:0.5">±8 (0.5 step)</option>
+          <option value="16:1">±16 (1.0 step)</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="win-library" class="win-content">
+      <div class="row-grid cols-2">
+        <button id="btn-lib-save" type="button" title="Save active model into browser library">Save</button>
+        <button id="btn-lib-save-copy" type="button" title="Save as a new browser library entry">Save Copy</button>
+      </div>
+      <div id="lib-list" class="lib-list"></div>
+      <p class="hint">Stored in browser IndexedDB — separate from File Open/Save JSON.</p>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
