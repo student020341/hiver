@@ -3,13 +3,13 @@
     {
       "id": "hub/mvp",
       "title": "Hub MVP",
-      "status": "stub",
+      "status": "schema",
       "description": "Central Hive, edge staging pad, free-1 Drone floor, spawn and launch preview."
     },
     {
       "id": "missions/mission-0",
       "title": "Mission 0",
-      "status": "stub",
+      "status": "schema",
       "description": "Small hex patch with 1 Drone, 1 Mineral Crystal, Field Hive morph, and Extract."
     }
   ]
