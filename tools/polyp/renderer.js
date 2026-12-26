@@ -1,5 +1,5 @@
-import { MODEL_WGSL, LINE_WGSL, MARKER_WGSL } from './shader.js';
-import { MAX_PARTS, buildRenderGeometry, buildPartBufferData, buildReferenceGeometry } from './model.js';
+import { MODEL_WGSL, LINE_WGSL, MARKER_WGSL } from '../../core/shader.js';
+import { MAX_PARTS, buildRenderGeometry, buildPartBufferData, buildReferenceGeometry } from '../../core/model.js';
 
 const MAX_INSTANCES = 4000;
 const FLOATS_PER_INSTANCE = 8;

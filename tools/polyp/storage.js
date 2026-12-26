@@ -1,4 +1,4 @@
-import { normalizeModel, serializeModel } from './model.js';
+import { normalizeModel, serializeModel } from '../../core/model.js';
 
 const AUTOSAVE_KEY = 'polyp:autosave:v1';
 const ACTIVE_LIB_KEY = 'polyp:active-library-id:v1';

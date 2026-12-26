@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>hiver — Sandbox</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./">hiver <span class="muted">/ sandbox</span></a>
+    <nav id="runner-nav" class="runner-nav hidden">
+      <span id="scenario-id" class="mono muted"></span>
+      <button id="btn-reload" type="button">Reset</button>
+      <a class="btn-link" href="./">Launcher</a>
+    </nav>
+  </header>
+
+  <main id="launcher-view" class="launcher">
+    <div class="launcher-head">
+      <h1>Scenarios</h1>
+      <p class="muted">Self-contained, reload-to-reset fixtures driven by <code>?scenario=&lt;group&gt;/&lt;name&gt;</code>.</p>
+    </div>
+    <div id="scenario-groups" class="groups"></div>
+    <p id="launcher-error" class="error hidden"></p>
+  </main>
+
+  <main id="runner-view" class="runner hidden">
+    <section class="runner-card">
+      <div class="runner-head">
+        <div>
+          <h1 id="scenario-title">Scenario</h1>
+          <p id="scenario-desc" class="muted"></p>
+        </div>
+        <span id="scenario-badge" class="badge">stub</span>
+      </div>
+      <p id="runner-error" class="error hidden"></p>
+      <pre id="scenario-json" class="json-view"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

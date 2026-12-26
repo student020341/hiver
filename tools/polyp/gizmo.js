@@ -1,4 +1,4 @@
-import { dot, sub, cross, norm, projectPoint } from './math.js';
+import { dot, sub, cross, norm, projectPoint } from '../../core/math.js';
 
 export const AXIS_VECS = {
   x: [1, 0, 0],

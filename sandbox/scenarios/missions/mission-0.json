@@ -1,0 +1,7 @@
+{
+  "id": "missions/mission-0",
+  "scene": "mission",
+  "title": "Mission 0",
+  "status": "stub",
+  "description": "Placeholder fixture until core/ecs.js, core/hex.js, and core/map.js are finalized."
+}

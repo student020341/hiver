@@ -33,7 +33,7 @@ import {
   deleteVertices,
   rgbToHex,
   hexToRgb,
-} from './model.js';
+} from '../../core/model.js';
 import { makeDiamond, makeBox, makeSpire, makeBlob } from './primitives.js';
 import {
   getCameraBasis,
@@ -46,7 +46,7 @@ import {
   dot,
   sub,
   snapValue,
-} from './math.js';
+} from '../../core/math.js';
 import { createRenderer } from './renderer.js';
 import {
   AXIS_VECS,

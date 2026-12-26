@@ -1,0 +1,7 @@
+{
+  "id": "hub/mvp",
+  "scene": "hub",
+  "title": "Hub MVP",
+  "status": "stub",
+  "description": "Placeholder fixture until core/ecs.js, core/hex.js, and core/map.js are finalized."
+}
