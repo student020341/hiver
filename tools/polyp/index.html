@@ -224,6 +224,18 @@
         <label>Rot Y° <input id="rot-y" type="number" step="5" placeholder="0" /></label>
         <label>Rot Z° <input id="rot-z" type="number" step="5" placeholder="0" /></label>
       </div>
+      <div class="sub-label">Rotate whole model (+Z forward, Shift: ±45°)</div>
+      <div class="row-grid cols-3 nudge-grid">
+        <button id="btn-mrot-yn" type="button" title="Rotate entire model -90° around Y (Shift: -45°)">Y −90°</button>
+        <button id="btn-mrot-y180" type="button" title="Flip entire model 180° around Y">Y 180°</button>
+        <button id="btn-mrot-yp" type="button" title="Rotate entire model +90° around Y (Shift: +45°)">Y +90°</button>
+      </div>
+      <div class="row-grid cols-4 nudge-grid">
+        <button id="btn-mrot-xn" type="button" title="Rotate entire model -90° around X (Shift: -45°)">X −90°</button>
+        <button id="btn-mrot-xp" type="button" title="Rotate entire model +90° around X (Shift: +45°)">X +90°</button>
+        <button id="btn-mrot-zn" type="button" title="Rotate entire model -90° around Z (Shift: -45°)">Z −90°</button>
+        <button id="btn-mrot-zp" type="button" title="Rotate entire model +90° around Z (Shift: +45°)">Z +90°</button>
+      </div>
     </div>
 
     <div id="win-geometry" class="win-content">

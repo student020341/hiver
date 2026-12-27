@@ -19,6 +19,7 @@ import {
   scalePartAxis,
   scaleVertices,
   rotatePartAxis,
+  rotateModelAxis,
   assignTriangleToPart,
   deletePart,
   wouldCreateCycle,
@@ -304,6 +305,13 @@ async function init() {
     btnRotYP: document.getElementById('btn-rot-yp'),
     btnRotZN: document.getElementById('btn-rot-zn'),
     btnRotZP: document.getElementById('btn-rot-zp'),
+    btnMrotYN: document.getElementById('btn-mrot-yn'),
+    btnMrotY180: document.getElementById('btn-mrot-y180'),
+    btnMrotYP: document.getElementById('btn-mrot-yp'),
+    btnMrotXN: document.getElementById('btn-mrot-xn'),
+    btnMrotXP: document.getElementById('btn-mrot-xp'),
+    btnMrotZN: document.getElementById('btn-mrot-zn'),
+    btnMrotZP: document.getElementById('btn-mrot-zp'),
     motionPartName: document.getElementById('motion-part-name'),
     partMotionType: document.getElementById('part-motion-type'),
     partMotionSliders: document.getElementById('part-motion-sliders'),
@@ -673,6 +681,7 @@ async function init() {
     for (const btn of [
       el.btnMoveXN, el.btnMoveXP, el.btnMoveYN, el.btnMoveYP, el.btnMoveZN, el.btnMoveZP,
       el.btnRotXN, el.btnRotXP, el.btnRotYN, el.btnRotYP, el.btnRotZN, el.btnRotZP,
+      el.btnMrotYN, el.btnMrotY180, el.btnMrotYP, el.btnMrotXN, el.btnMrotXP, el.btnMrotZN, el.btnMrotZP,
     ]) {
       btn.disabled = !editable;
     }
@@ -998,6 +1007,16 @@ async function init() {
     pushUndo();
     rotatePartAxis(model, part.id, axis, (dir * deg * Math.PI) / 180);
     refreshGeometry(true);
+  }
+
+  // Rotate the entire model (all vertices and part pivots) around the world origin.
+  function rotateWholeModel(axis, deg) {
+    if (!canEdit()) return;
+    if (model.vertices.length === 0 && model.parts.length === 0) return;
+    pushUndo();
+    rotateModelAxis(model, axis, (deg * Math.PI) / 180);
+    refreshGeometry(true);
+    setStatus(`Rotated whole model ${deg >= 0 ? '+' : ''}${deg}° around ${axis.toUpperCase()}.`);
   }
 
   // Build line-list preview overlay for hovered face outline, Poke split lines, or V-snap tether.
@@ -1366,6 +1385,24 @@ async function init() {
   registry.register({ id: 'transform.part', group: 'Transform', title: 'Target: Part (Mesh + Pivot)', execute: () => setTransformTarget('part') });
   registry.register({ id: 'transform.mesh', group: 'Transform', title: 'Target: Mesh Only', execute: () => setTransformTarget('mesh') });
   registry.register({ id: 'transform.pivot', group: 'Transform', title: 'Target: Pivot Only', execute: () => setTransformTarget('pivot') });
+  for (const [id, title, axis, deg] of [
+    ['model.rotateY180', 'Rotate Whole Model Y 180°', 'y', 180],
+    ['model.rotateYNeg90', 'Rotate Whole Model Y -90°', 'y', -90],
+    ['model.rotateY90', 'Rotate Whole Model Y +90°', 'y', 90],
+    ['model.rotateXNeg90', 'Rotate Whole Model X -90°', 'x', -90],
+    ['model.rotateX90', 'Rotate Whole Model X +90°', 'x', 90],
+    ['model.rotateZNeg90', 'Rotate Whole Model Z -90°', 'z', -90],
+    ['model.rotateZ90', 'Rotate Whole Model Z +90°', 'z', 90],
+  ]) {
+    registry.register({
+      id,
+      group: 'Model',
+      title,
+      description: 'Reorient vertices + pivots around origin (+Z forward)',
+      isEnabled: () => isLockOwner,
+      execute: () => rotateWholeModel(axis, deg),
+    });
+  }
   registry.register({ id: 'geom.deleteVerts', group: 'Geometry', title: 'Delete Selected Vertices', isEnabled: () => isLockOwner && selectedVerts.size > 0, execute: removeSelectedVertices });
   registry.bindDefault('Delete', 'geom.deleteVerts');
   registry.bindDefault('Backspace', 'geom.deleteVerts');
@@ -1922,6 +1959,14 @@ async function init() {
   el.btnRotYP.onclick = (e) => rotateActivePart('y',  1, e.shiftKey);
   el.btnRotZN.onclick = (e) => rotateActivePart('z', -1, e.shiftKey);
   el.btnRotZP.onclick = (e) => rotateActivePart('z',  1, e.shiftKey);
+
+  el.btnMrotYN.onclick = (e) => rotateWholeModel('y', e.shiftKey ? -45 : -90);
+  el.btnMrotY180.onclick = () => rotateWholeModel('y', 180);
+  el.btnMrotYP.onclick = (e) => rotateWholeModel('y', e.shiftKey ? 45 : 90);
+  el.btnMrotXN.onclick = (e) => rotateWholeModel('x', e.shiftKey ? -45 : -90);
+  el.btnMrotXP.onclick = (e) => rotateWholeModel('x', e.shiftKey ? 45 : 90);
+  el.btnMrotZN.onclick = (e) => rotateWholeModel('z', e.shiftKey ? -45 : -90);
+  el.btnMrotZP.onclick = (e) => rotateWholeModel('z', e.shiftKey ? 45 : 90);
 
   el.partMotionType.onchange = () => {
     if (!canEdit()) return;

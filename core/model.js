@@ -330,6 +330,23 @@ export function mirrorDuplicatePart(model, partId) {
   return cloned;
 }
 
+// Apply a right-handed axis rotation to point p in-place around origin.
+function rotatePointAxis(p, origin, axis, c, s) {
+  const x = p[0] - origin[0];
+  const y = p[1] - origin[1];
+  const z = p[2] - origin[2];
+  if (axis === 'x') {
+    p[1] = roundNum(origin[1] + y * c - z * s);
+    p[2] = roundNum(origin[2] + y * s + z * c);
+  } else if (axis === 'y') {
+    p[0] = roundNum(origin[0] + x * c + z * s);
+    p[2] = roundNum(origin[2] - x * s + z * c);
+  } else if (axis === 'z') {
+    p[0] = roundNum(origin[0] + x * c - y * s);
+    p[1] = roundNum(origin[1] + x * s + y * c);
+  }
+}
+
 // Rotate all vertices of a part around X, Y, or Z through its pivot point.
 export function rotatePartAxis(model, partId, axis, angleRad) {
   const part = model.parts.find((p) => p.id === partId);
@@ -339,22 +356,25 @@ export function rotatePartAxis(model, partId, axis, angleRad) {
   const s = Math.sin(angleRad);
   const verts = getPartVertexIndices(model, partId);
   for (const i of verts) {
-    const v = model.vertices[i];
-    const x = v[0] - pv[0];
-    const y = v[1] - pv[1];
-    const z = v[2] - pv[2];
-    if (axis === 'x') {
-      v[1] = roundNum(pv[1] + y * c - z * s);
-      v[2] = roundNum(pv[2] + y * s + z * c);
-    } else if (axis === 'y') {
-      v[0] = roundNum(pv[0] + x * c + z * s);
-      v[2] = roundNum(pv[2] - x * s + z * c);
-    } else if (axis === 'z') {
-      v[0] = roundNum(pv[0] + x * c - y * s);
-      v[1] = roundNum(pv[1] + x * s + y * c);
-    }
+    rotatePointAxis(model.vertices[i], pv, axis, c, s);
   }
   return verts.length;
+}
+
+// Rotate every vertex and part pivot around the world origin to reorient the whole model.
+export function rotateModelAxis(model, axis, angleRad) {
+  if (axis !== 'x' && axis !== 'y' && axis !== 'z') return 0;
+  if (!Number.isFinite(angleRad) || Math.abs(angleRad) < 1e-9) return 0;
+  const origin = [0, 0, 0];
+  const c = Math.cos(angleRad);
+  const s = Math.sin(angleRad);
+  for (const v of model.vertices) {
+    rotatePointAxis(v, origin, axis, c, s);
+  }
+  for (const p of model.parts) {
+    rotatePointAxis(p.pivot, origin, axis, c, s);
+  }
+  return model.vertices.length;
 }
 
 // Rotate all vertices of a part around the Y axis through its pivot point.
