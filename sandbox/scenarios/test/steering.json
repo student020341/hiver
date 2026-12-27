@@ -1,0 +1,17 @@
+{
+  "id": "test/steering",
+  "scene": "steering",
+  "title": "Steering & Clearance Test",
+  "status": "playable",
+  "description": "18 Drones funnel through a 2-Hive corridor while a wide moving Hive (Ultralisk stand-in) routes around the outside.",
+  "biome": "grassy",
+  "disk": { "radius": 5, "terrain": "ground" },
+  "overrides": [
+    { "q": -1, "r": 0, "terrain": "pad" },
+    { "q": 1, "r": 0, "terrain": "pad" }
+  ],
+  "zones": [],
+  "entities": [],
+  "triggers": [],
+  "economy": { "freeDroneFloor": 1, "startingMinerals": 0 }
+}

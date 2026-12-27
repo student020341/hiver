@@ -1,7 +1,7 @@
 // Pure pointy-top axial (q, r) hex grid math with packed integer keys and reusable BFS.
 // +Y is up and +Z is forward, so hex coordinates map onto the world XZ plane.
 
-export const HEX_RADIUS = 1.5;
+export const HEX_RADIUS = 1.0; // Outer diameter 2.0, flat-to-flat width ~1.732.
 
 const SQRT3 = Math.sqrt(3);
 const KEY_BIAS = 1024;

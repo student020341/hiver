@@ -229,14 +229,14 @@ kbd {
   display: flex;
   flex-direction: column;
   min-width: 210px;
-  max-width: 480px;
+  max-width: 92vw;
   max-height: calc(100vh - 28px);
   background: var(--card);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: var(--shadow);
-  resize: horizontal;
+  resize: both;
   overflow: hidden;
 }
 
@@ -399,14 +399,63 @@ button.wide { width: 100%; }
 .swatch.active { border-color: var(--warn); box-shadow: 0 0 0 1px #000; }
 
 .color-edit { display: flex; align-items: center; gap: 8px; }
-.color-edit input[type="color"] {
+.color-chip {
   width: 34px;
   height: 26px;
   border: 1px solid #2e3846;
   border-radius: 4px;
-  background: var(--surface);
+  background: #38c759;
   cursor: pointer;
-  padding: 1px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.color-picker-host { margin-top: 6px; }
+.hsv-picker { display: flex; flex-direction: column; gap: 7px; }
+.hsv-picker.disabled { opacity: 0.45; pointer-events: none; }
+.hsv-sv-wrap, .hsv-hue-wrap { position: relative; border-radius: 4px; overflow: hidden; border: 1px solid #2e3846; cursor: crosshair; touch-action: none; }
+.hsv-sv, .hsv-hue { display: block; width: 100%; }
+.hsv-sv {
+  height: 118px;
+  background-color: #20ff60;
+  background-image:
+    linear-gradient(to top, #000, rgba(0, 0, 0, 0)),
+    linear-gradient(to right, #fff, rgba(255, 255, 255, 0));
+}
+.hsv-hue {
+  height: 14px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+.hsv-knob {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.hsv-hue-knob {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  border: 1px solid #fff;
+  background: rgba(0, 0, 0, 0.35);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.hsv-hex-row { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.hsv-hex-input {
+  flex: 1;
+  padding: 3px 7px;
+  border: 1px solid #2e3846;
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
 }
 
 .slider-inline { display: flex; align-items: center; gap: 6px; flex: 1; color: var(--muted); font-size: 11px; }
@@ -984,7 +1033,8 @@ input[type="range"] { accent-color: var(--accent); }
 
 .rec-video {
   width: 100%;
-  max-height: 160px;
+  max-height: 62vh;
+  object-fit: contain;
   border-radius: 5px;
   background: #000;
 }

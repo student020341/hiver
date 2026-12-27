@@ -10,7 +10,9 @@
   <header class="topbar">
     <a class="brand" href="./">hiver <span class="muted">/ sandbox</span></a>
     <nav id="runner-nav" class="runner-nav hidden">
+      <span id="scenario-status" class="mono muted"></span>
       <span id="scenario-id" class="mono muted"></span>
+      <button id="btn-log" type="button">Log</button>
       <button id="btn-reload" type="button">Reset</button>
       <a class="btn-link" href="./">Launcher</a>
     </nav>
@@ -18,12 +20,17 @@
 
   <main id="launcher-view" class="launcher">
     <div class="launcher-head">
-      <h1>Scenarios</h1>
+      <div class="launcher-head-row">
+        <h1>Scenarios</h1>
+        <label class="hud-check"><input id="chk-show-dev" type="checkbox" checked /> Show dev scenarios</label>
+      </div>
       <p class="muted">Self-contained, reload-to-reset fixtures driven by <code>?scenario=&lt;group&gt;/&lt;name&gt;</code>.</p>
     </div>
     <div id="scenario-groups" class="groups"></div>
     <p id="launcher-error" class="error hidden"></p>
   </main>
+
+  <main id="scene-host" class="scene-host hidden"></main>
 
   <main id="runner-view" class="runner hidden">
     <section class="runner-card">
@@ -38,6 +45,20 @@
       <pre id="scenario-json" class="json-view"></pre>
     </section>
   </main>
+
+  <div id="port-log" class="port-log hidden"></div>
+
+  <aside id="tx-drawer" class="tx-drawer hidden">
+    <div class="tx-drawer-head">
+      <span class="mono">Transaction Log</span>
+      <div class="tx-drawer-actions">
+        <button id="btn-log-copy" type="button">Copy</button>
+        <button id="btn-log-clear" type="button">Clear</button>
+        <button id="btn-log-close" type="button">Close</button>
+      </div>
+    </div>
+    <pre id="tx-drawer-body" class="tx-drawer-body">(no entries yet)</pre>
+  </aside>
 
   <script type="module" src="./main.js"></script>
 </body>

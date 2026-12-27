@@ -8,7 +8,7 @@ export const MODEL_WGSL = /* wgsl */`
     viewportH: f32,
     // x: idleSway, y: lunge, z: stagger, w: flatten
     motionA: vec4<f32>,
-    // x: turretAngle (rad), y: partCount, z: restPose (0|1), w: unused
+    // x: turretAngle (rad), y: partCount, z: restPose (0|1), w: idleFreq
     motionB: vec4<f32>,
   };
 
@@ -108,6 +108,7 @@ export const MODEL_WGSL = /* wgsl */`
     let turretAngle = uni.motionB.x;
     let partCount = i32(round(uni.motionB.y));
     let restPose = uni.motionB.z > 0.5;
+    let idleFreq = select(2.4, uni.motionB.w, uni.motionB.w > 0.0);
 
     let activeStagger = select(0.0, inst.anim.z, inst.anim.z <= 1.0 && !restPose);
 
@@ -125,7 +126,7 @@ export const MODEL_WGSL = /* wgsl */`
 
       // 1. Slow idle side-to-side wiggle (set 0 for rigid machines/rocks)
       let idleWeight = 1.0 - clamp(inst.anim.x * 4.0, 0.0, 1.0);
-      p.x += sin(t * 2.4 + p.z * 3.2) * idleSway * idleWeight;
+      p.x += sin(t * idleFreq + p.z * 3.2) * idleSway * idleWeight;
 
       // 2. Forward rock and stretch for attack
       let lunge = sin(inst.anim.y * 3.14159265);

@@ -8,6 +8,26 @@
   - Field Hives can uproot and move slowly (cannot revert to a Drone once holding crystals) and extract with whatever they carry.
   - Overlord haulers lack combat ability, cross any terrain, and ferry bulk resources between disconnected Hives.
 - **Faction Salvage:** Conquered enemies leave faction-specific materials harvested by Drones for upgrades (long-term multi-faction potential: Zerg-like, Human-like, Robot-like).
+- **Faction-Specific Building Transport:**
+  - *Zerg-like:* Living buildings uproot and crawl slowly (cannot revert to a Drone once holding crystals).
+  - *Human-like:* Dedicated transport vehicles load and haul structures instead of flying buildings directly.
+  - *Robot/Protoss-like (TBD):* Drones digitize buildings to carry their contents, or factories transform into mobile robot forms.
+- **Selection & Orders Design Note:** Start with direct unit/Field Hive selection (mobile units beat buildings on normal drag-select; explicit modifier/button grabs moving Hives for extraction). Revisit RimWorld-style non-selectable buildings driven purely by global bills/zones for future stationary structures.
+- **Future Logistics Ideas (TBD):**
+  - *Hive-to-Hive mineral ferrying / eject:* Allow Drones to pull minerals out of one Hive (or pick up ejected piles) to carry to another when Overlords aren't available.
+  - *Biomass re-absorption:* Units re-absorb into a Field Hive so the player can extract (or gamble transporting via Overlord) everything as one living unit.
+  - *Auto-bank arrival & saved loadouts:* Returning units march onto the Hub pad (capped visual count) and dissolve into the creep, auto-banking minerals and roster so loaded Hives can never be accidentally re-deployed into lava; support named loadout presets + `Last Deployed`.
+  - *Late-game Reinforcement Transports:* Faction super-transports hold arbitrary reserve manifests (`{ kind: count }`) and stream units onto the field up to a player-configurable active cap (`4k–10k`), enabling "100k vs 100k" battles at steady FPS.
+  - *Balance watch:* Track unpaid freebies via a single `freeDebt` integer (pays down before any absorption refund). Revisit RimWorld-style blueprint Hive construction (`1+` Hives = cost hauled by Drones, 1 Drone final ingredient).
+- **Contextual Feature Flags (`map.features`):** Gate both UI and hotkeys per scenario/tutorial/tech unlock (e.g., `workZones`, `morphHive`, `combat`).
+- **HUD & Resource Readout Direction:** Vertical resource stack with `tabular-nums` (prevents horizontal jitter) and `k/m/b` abbreviations past 4–5 digits (`50k`, `100m`, `120b`); keep **Available** as default counter, show **Available | Invested | Total** on hover/expand, and reflect total return on Extract.
+- **Loot Drops & Dynamic Haul Zones (TBD):** Destroyed Hives/haulers drop stored cargo as ground loot piles (potentially contested by other/neutral factions); player drags a haul directive over loot — either tagging items directly or creating a temporary haul zone that auto-clears once emptied.
+- **Connected-Creep Build Orders & Rearrangeable Hub (TBD):**
+  - Structures connected on the same creep network unlock their unit recipes globally for that network (RimWorld-style unit build menu rather than clicking each building).
+  - Player picks a **creep spawn point** where queued units emerge sequentially (pushing older units gently outward); calls for slightly larger creep footprints around Hives/structures.
+  - Allow rearranging placed Hub upgrade buildings so players never regret early layouts.
+- **Master Color Atlas (TBD):** Optional build script (or startup pass) that merges/deduplicates `assets/*.json` palettes into one shared master palette and remaps triangle `colorIdx` refs — enables clean faction-wide palette swaps.
+- **Steering & Pathing Foundation (`core/steering.js`):** Clearance-aware hex BFS + spatial-hash mass-weighted soft separation (heavy units part lighter crowds cheaply) + progress-timeout settling (keeps units drafted) + optional player path-preview gizmo & `Shift+RMB` waypoint queuing. Rooted Hives cast a creep-margin ring and stay excluded from normal drags; uprooted Hives gain `MOBILE` and drag-select alongside Drones.
 - **Mission Formats:** Both authored scenarios (tutorial/onboarding) and procedural risk-reward expeditions.
 - **Controls:** High-level zone/tag directives (any compatible unit fulfills harvest/haul/build orders) plus optional direct unit control.
 - **Performance & Tech:** Zero-dependency WebGPU instanced rendering, flat typed-array simulation, low-poly procedural vertex motion. Performance ballpark: **Steam Deck** (4c/8t Zen 2, 8 RDNA2 CUs, 1280x800 — hardware target only, not a controller requirement).
@@ -44,12 +64,13 @@
 ### Phase 4 — Hub Scene & Incremental Tech Tree
 - Persistent Hive Hub scene where unlocking major tech-tree milestones physically sprouts creep tendrils and organic structures.
 - Loadout builder (turn banked resources into a starting squad within Supply Cap; threat scales with deployed army).
+- Movement-speed upgrades advance `world.phase[id]` slightly faster (`phase += speedBoost * dt`) while moving so crawl/leg animations naturally speed up without phase jumps or extra GPU fields.
 
 ### Phase 5 — Tutorial Scenario & Procedural Expeditions
 - Small, safe authored tutorial map (crystals to harvest, first Field Hive, extraction loop).
 - Procedural expedition selector (peaceful small yield vs. larger high-risk maps).
 - Biome ladder: grassy plains (patchy brown/green hub & easy drops) -> icy tundra -> volcanic/lava -> late-game faction strongholds (metal plating, combat-salvage economy).
-- First combat encounter (humanoid enemy faction + faction-specific salvage drop).
+- First combat encounter / **Combat Intro tutorial** (zero-crystal map, neutral mobs → build squad at Hub → hunt → harvest meat/salvage → extract; waits on Zergling + neutral mob models from `polyp`).
 
 ### Phase 6 — Polish & Expansion
 - Additional units, Overlord terrain-ignoring hauling & Drone ferrying across lava/water gaps (plus late tech unlocks: Heavy-Lift Overlords carrying whole Field Hives, living creep bridges, or bio-evac spore pods), VFX shader family (fire, acid spit, muzzle flares, sparks), procedural sound board.

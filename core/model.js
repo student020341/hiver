@@ -37,6 +37,7 @@ export function createEmptyModel(name = 'untitled') {
     triangles: [],
     motion: {
       idleSway: 0.0,
+      idleFreq: 2.4,
       lunge: 0.0,
       stagger: 0.0,
       flatten: 0.0,
@@ -552,6 +553,7 @@ export function createDronePreset() {
     ],
     motion: {
       idleSway: 0.055,
+      idleFreq: 2.4,
       lunge: 0.45,
       stagger: 0.42,
       flatten: 0.0,
@@ -644,6 +646,7 @@ export function normalizeModel(raw) {
     triangles,
     motion: {
       idleSway: finiteOr(m.idleSway, 0.055),
+      idleFreq: finiteOr(m.idleFreq, 2.4),
       lunge: finiteOr(m.lunge, 0.45),
       stagger: finiteOr(m.stagger, 0.42),
       flatten: finiteOr(m.flatten, 0.0),

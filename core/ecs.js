@@ -6,6 +6,8 @@ export const EntityKind = Object.freeze({
   DRONE: 1,
   HIVE: 2,
   CRYSTAL: 3,
+  LINGER: 4,
+  DEER: 5,
 });
 
 export const EntityFlag = Object.freeze({
@@ -13,6 +15,10 @@ export const EntityFlag = Object.freeze({
   MOBILE: 1 << 1,
   BUILDING: 1 << 2,
   HARVESTABLE: 1 << 3,
+  // Tracks unpaid floor units/morphs so freebies never mint refunded minerals
+  // while paid units always refund immediately without premature buyouts.
+  FREE_BASE: 1 << 4,
+  FREE_MORPH: 1 << 5,
 });
 
 export const EntityState = Object.freeze({
@@ -21,6 +27,7 @@ export const EntityState = Object.freeze({
   HARVEST: 2,
   RETURN: 3,
   MORPHING: 4,
+  ABSORB: 5,
 });
 
 // Resize a TypedArray to newCap while preserving existing contents.

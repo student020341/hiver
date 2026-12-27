@@ -431,7 +431,7 @@ export async function createRenderer(canvas, onGpuError = null) {
     uniformData[24] = turretAngle;
     uniformData[25] = partCount;
     uniformData[26] = restPose ? 1.0 : 0.0;
-    uniformData[27] = 0;
+    uniformData[27] = motion.idleFreq ?? 2.4;
 
     device.queue.writeBuffer(uniformBuffer, 0, uniformData);
     device.queue.writeBuffer(instanceBuffer, 0, instanceData, 0, activeCount * FLOATS_PER_INSTANCE);

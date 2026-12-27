@@ -2,7 +2,7 @@
   "id": "missions/mission-0",
   "scene": "mission",
   "title": "Mission 0",
-  "status": "schema",
+  "status": "playable",
   "description": "Small hex patch with 1 Drone, 1 Mineral Crystal, Field Hive morph, and Extract.",
   "biome": "grassy",
   "disk": { "radius": 4, "terrain": "ground" },
@@ -23,7 +23,7 @@
   ],
   "triggers": [],
   "economy": {
-    "freeDroneFloor": 0,
+    "freeDroneFloor": 1,
     "startingMinerals": 0
   }
 }

@@ -72,6 +72,7 @@ import { WindowManager } from './windows.js';
 import { CommandPalette } from './palette.js';
 import { ConfirmDialog } from './confirm.js';
 import { PrecisionPopover, bindPrecisionTrigger } from './precision.js';
+import { createInlineColorPicker } from './colorpicker.js';
 import { CaptureController, pickMimeType, ensureFiniteDuration } from './capture.js';
 import { ModelLibrary, renderLibraryList } from './library.js';
 import {
@@ -85,6 +86,7 @@ const RAIL_PIN_KEY = 'polyp:rail-pinned:v1';
 
 const GLOBAL_MOTION_SPECS = [
   { key: 'idleSway', label: 'Idle Sway', min: 0, max: 0.25, step: 0.005 },
+  { key: 'idleFreq', label: 'Idle Freq', min: 0.5, max: 14.0, step: 0.1 },
   { key: 'lunge', label: 'Attack Lunge', min: 0, max: 1.0, step: 0.02 },
   { key: 'stagger', label: 'Hit Stagger', min: 0, max: 1.0, step: 0.02 },
   { key: 'flatten', label: 'Death Flatten', min: 0, max: 0.9, step: 0.02 },
@@ -324,8 +326,10 @@ async function init() {
     btnFlipTri: document.getElementById('btn-flip-tri'),
     btnDelTri: document.getElementById('btn-del-tri'),
     btnAddColor: document.getElementById('btn-add-color'),
+    btnPaintPart: document.getElementById('btn-paint-part'),
     swatchGrid: document.getElementById('swatch-grid'),
-    colorPicker: document.getElementById('color-picker'),
+    btnColorChip: document.getElementById('btn-color-chip'),
+    colorPickerHost: document.getElementById('color-picker-host'),
     colorAlpha: document.getElementById('color-alpha'),
     colorAlphaVal: document.getElementById('color-alpha-val'),
     chkEmissive: document.getElementById('chk-emissive'),
@@ -396,6 +400,7 @@ async function init() {
 
   // Track lock state locally because createTabLock fires onChange synchronously during init.
   let isLockOwner = false;
+  let inlineColorPicker = null;
   const confirmDialog = new ConfirmDialog();
   const precisionPop = new PrecisionPopover();
   const library = new ModelLibrary();
@@ -413,7 +418,9 @@ async function init() {
     el.btnLibSave.disabled = !isOwner;
     el.btnLibSaveCopy.disabled = !isOwner;
     el.btnAddColor.disabled = !isOwner;
-    el.colorPicker.disabled = !isOwner;
+    el.btnPaintPart.disabled = !isOwner;
+    el.btnColorChip.disabled = !isOwner;
+    if (inlineColorPicker) inlineColorPicker.setDisabled(!isOwner);
     el.colorAlpha.disabled = !isOwner;
     el.btnPrimDiamond.disabled = !isOwner;
     el.btnPrimBox.disabled = !isOwner;
@@ -846,7 +853,8 @@ async function init() {
     });
 
     const cur = model.palette[activeColorIdx] || [1, 1, 1, 1];
-    el.colorPicker.value = rgbToHex(cur);
+    el.btnColorChip.style.background = rgbToHex(cur);
+    if (inlineColorPicker) inlineColorPicker.setRgb(cur);
     el.colorAlpha.value = String(cur[3]);
     el.colorAlphaVal.textContent = cur[3].toFixed(2);
   }
@@ -1391,6 +1399,9 @@ async function init() {
     onStatus: (msg) => setStatus(msg),
     onAfterRecord: () => {
       if (uiHidden) setUiHidden(false);
+      // Automatically turn crop region off once recording wraps up.
+      el.chkRecCrop.checked = false;
+      capture.crop.setVisible(false);
       winMgr.open('record');
       syncLauncherButtons();
     },
@@ -2004,16 +2015,50 @@ async function init() {
     scheduleAutosave();
   };
 
+  // Fill every triangle belonging to the currently active part with the active swatch and emissive toggle.
+  el.btnPaintPart.onclick = () => {
+    if (!canEdit()) return;
+    const part = getActivePart();
+    if (!part) return;
+    let painted = 0;
+    const em = el.chkEmissive.checked ? 1 : 0;
+    for (let i = 0; i < model.triangles.length; i++) {
+      const tri = model.triangles[i];
+      if (tri[4] !== part.id) continue;
+      if (painted === 0) pushUndo();
+      tri[3] = activeColorIdx;
+      tri[5] = em;
+      painted++;
+    }
+    if (painted > 0) {
+      refreshGeometry(true);
+      setStatus(`Painted ${painted} triangle(s) in "${part.name}".`);
+    } else {
+      setStatus(`No triangles in "${part.name}".`);
+    }
+  };
+
   let colorUndoPushed = false;
-  el.colorPicker.onpointerdown = () => { colorUndoPushed = false; };
-  el.colorPicker.oninput = () => {
-    if (!isLockOwner) return;
-    if (!colorUndoPushed) { pushUndo(); colorUndoPushed = true; }
-    const rgb = hexToRgb(el.colorPicker.value);
-    const col = model.palette[activeColorIdx];
-    col[0] = rgb[0]; col[1] = rgb[1]; col[2] = rgb[2];
-    renderPalette();
-    refreshGeometry(true);
+  inlineColorPicker = createInlineColorPicker({
+    container: el.colorPickerHost,
+    onStart: () => { colorUndoPushed = false; },
+    onChange: (rgb) => {
+      if (!isLockOwner) return;
+      if (!colorUndoPushed) { pushUndo(); colorUndoPushed = true; }
+      const col = model.palette[activeColorIdx];
+      col[0] = rgb[0]; col[1] = rgb[1]; col[2] = rgb[2];
+      el.btnColorChip.style.background = rgbToHex(col);
+      // Update active swatch chip inline without rebuilding the whole grid mid-drag.
+      const activeSwatch = el.swatchGrid.children[activeColorIdx];
+      if (activeSwatch) {
+        activeSwatch.style.setProperty('--swatch-color', `rgba(${Math.round(col[0] * 255)}, ${Math.round(col[1] * 255)}, ${Math.round(col[2] * 255)}, ${col[3]})`);
+      }
+      refreshGeometry(true);
+    },
+  });
+  inlineColorPicker.setDisabled(!isLockOwner);
+  el.btnColorChip.onclick = () => {
+    el.colorPickerHost.classList.toggle('hidden');
   };
 
   let alphaUndoPushed = false;

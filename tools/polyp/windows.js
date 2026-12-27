@@ -20,6 +20,7 @@ export class WindowManager {
       x: Number.isFinite(saved.x) ? saved.x : defaultX,
       y: Number.isFinite(saved.y) ? saved.y : defaultY,
       w: Number.isFinite(saved.w) ? saved.w : width,
+      h: Number.isFinite(saved.h) ? saved.h : null,
       collapsed: Boolean(saved.collapsed),
       open: typeof saved.open === 'boolean' ? saved.open : open,
     };
@@ -28,6 +29,7 @@ export class WindowManager {
     winEl.className = 'float-win';
     winEl.dataset.winId = id;
     winEl.style.width = `${state.w}px`;
+    if (state.h && !state.collapsed) winEl.style.height = `${state.h}px`;
 
     const header = document.createElement('header');
     header.className = 'float-win-header';
@@ -38,6 +40,12 @@ export class WindowManager {
 
     const actions = document.createElement('div');
     actions.className = 'float-win-actions';
+
+    const btnFit = document.createElement('button');
+    btnFit.type = 'button';
+    btnFit.className = 'win-btn';
+    btnFit.title = 'Reset window size to fit content';
+    btnFit.textContent = '↺';
 
     const btnCollapse = document.createElement('button');
     btnCollapse.type = 'button';
@@ -51,7 +59,7 @@ export class WindowManager {
     btnClose.title = 'Close window';
     btnClose.textContent = '×';
 
-    actions.append(btnCollapse, btnClose);
+    actions.append(btnFit, btnCollapse, btnClose);
     header.append(titleEl, actions);
 
     const body = document.createElement('div');
@@ -61,10 +69,15 @@ export class WindowManager {
     winEl.append(header, body);
     this.layerEl.appendChild(winEl);
 
-    const entry = { id, winEl, header, body, btnCollapse, state };
+    const entry = { id, winEl, header, body, btnFit, btnCollapse, state, defaultW: width };
     this.windows.set(id, entry);
 
     winEl.addEventListener('pointerdown', () => this.bringToFront(id));
+
+    btnFit.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.resetWindowSize(id);
+    });
 
     btnCollapse.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -98,14 +111,21 @@ export class WindowManager {
       window.addEventListener('pointerup', onUp);
     });
 
-    // Track manual resize width so persisted layouts remember custom window widths.
+    // Track manual resize width and height so persisted layouts remember custom window sizes.
     const ro = new ResizeObserver(() => {
-      if (!state.open) return;
+      if (!state.open || state.collapsed) return;
       const w = Math.round(winEl.offsetWidth);
+      const h = Math.round(winEl.offsetHeight);
+      let changed = false;
       if (w >= 180 && Math.abs(w - state.w) > 2) {
         state.w = w;
-        this._saveLayout();
+        changed = true;
       }
+      if (winEl.style.height && h >= 80 && Math.abs(h - (state.h || 0)) > 2) {
+        state.h = h;
+        changed = true;
+      }
+      if (changed) this._saveLayout();
     });
     ro.observe(winEl);
 
@@ -168,6 +188,20 @@ export class WindowManager {
     this._saveLayout();
   }
 
+  // Reset a single window back to its default width and auto-fitted height.
+  resetWindowSize(id) {
+    const entry = this.windows.get(id);
+    if (!entry) return;
+    entry.state.w = entry.defaultW;
+    entry.state.h = null;
+    entry.state.collapsed = false;
+    entry.winEl.style.width = `${entry.state.w}px`;
+    entry.winEl.style.height = '';
+    this._place(entry, entry.state.x, entry.state.y);
+    this._applyState(entry);
+    this._saveLayout();
+  }
+
   // Collapse or expand a window body while leaving its title bar accessible.
   setCollapsed(id, collapsed) {
     const entry = this.windows.get(id);
@@ -192,9 +226,11 @@ export class WindowManager {
       entry.state.x = d.x ?? 280;
       entry.state.y = d.y ?? 24;
       entry.state.w = d.w ?? entry.state.w;
+      entry.state.h = null;
       entry.state.collapsed = false;
       entry.state.open = Boolean(d.open);
       entry.winEl.style.width = `${entry.state.w}px`;
+      entry.winEl.style.height = '';
       this._place(entry, entry.state.x, entry.state.y);
       this._applyState(entry);
     }
@@ -219,6 +255,7 @@ export class WindowManager {
     entry.winEl.classList.toggle('hidden', !entry.state.open);
     entry.body.classList.toggle('hidden', entry.state.collapsed);
     entry.winEl.classList.toggle('collapsed', entry.state.collapsed);
+    entry.winEl.style.height = entry.state.collapsed ? '' : (entry.state.h ? `${entry.state.h}px` : '');
     entry.btnCollapse.textContent = entry.state.collapsed ? '▸' : '▾';
     entry.winEl.style.left = `${entry.state.x}px`;
     entry.winEl.style.top = `${entry.state.y}px`;

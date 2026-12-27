@@ -1,0 +1,17 @@
+{
+  "id": "test/scale-check",
+  "scene": "scale-check",
+  "title": "Scale & Packing Check",
+  "status": "playable",
+  "description": "Two Hives at dist 2, 1-7 packed Crystals in a hex ring, corridor Drone fan-out, and live scale/gutter sliders.",
+  "biome": "grassy",
+  "disk": { "radius": 3, "terrain": "ground" },
+  "overrides": [
+    { "q": -1, "r": 0, "terrain": "pad" },
+    { "q": 1, "r": 0, "terrain": "pad" }
+  ],
+  "zones": [],
+  "entities": [],
+  "triggers": [],
+  "economy": { "freeDroneFloor": 1, "startingMinerals": 0 }
+}

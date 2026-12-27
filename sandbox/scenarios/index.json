@@ -3,14 +3,37 @@
     {
       "id": "hub/mvp",
       "title": "Hub MVP",
-      "status": "schema",
+      "status": "playable",
+      "tier": "dev",
       "description": "Central Hive, edge staging pad, free-1 Drone floor, spawn and launch preview."
+    },
+    {
+      "id": "loop/smoke",
+      "title": "Hub ↔ Mission 0 Loop",
+      "status": "playable",
+      "tier": "showcase",
+      "description": "In-memory full cycle: spawn free Drone at Hub, launch Mission 0, mine/morph, extract, and watch the creep-absorption return cutscene."
     },
     {
       "id": "missions/mission-0",
       "title": "Mission 0",
-      "status": "schema",
+      "status": "playable",
+      "tier": "dev",
       "description": "Small hex patch with 1 Drone, 1 Mineral Crystal, Field Hive morph, and Extract."
+    },
+    {
+      "id": "test/scale-check",
+      "title": "Scale & Packing Check",
+      "status": "playable",
+      "tier": "dev",
+      "description": "Two Hives at dist 2, 1-7 packed Crystals in a hex ring, corridor Drone fan-out, and live scale/gutter sliders."
+    },
+    {
+      "id": "test/steering",
+      "title": "Steering & Clearance Test",
+      "status": "playable",
+      "tier": "dev",
+      "description": "18 Drones funnel through a 2-Hive corridor while a wide moving Hive (Ultralisk stand-in) routes around the outside."
     }
   ]
 }

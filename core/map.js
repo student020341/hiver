@@ -5,7 +5,7 @@ import { hexDisk, hexKey } from './hex.js';
 
 export const TERRAIN_TYPES = Object.freeze(['ground', 'pad', 'water', 'lava', 'rock', 'metal']);
 export const ZONE_KINDS = Object.freeze(['staging', 'extract', 'harvest', 'haul']);
-export const MAP_ENTITY_KINDS = Object.freeze(['drone', 'hive', 'crystal']);
+export const MAP_ENTITY_KINDS = Object.freeze(['drone', 'hive', 'crystal', 'linger', 'deer']);
 
 const TERRAIN_SET = new Set(TERRAIN_TYPES);
 const ZONE_KIND_SET = new Set(ZONE_KINDS);

@@ -286,17 +286,21 @@
     <div id="win-paint" class="win-content">
       <div class="section-head">
         <span class="muted">Active swatch</span>
-        <button id="btn-add-color" type="button" class="mini">+ Color</button>
+        <div class="mini-actions">
+          <button id="btn-paint-part" type="button" class="mini" title="Fill all triangles in the active part with the active swatch">Paint Part</button>
+          <button id="btn-add-color" type="button" class="mini">+ Color</button>
+        </div>
       </div>
       <div id="swatch-grid" class="swatch-grid"></div>
       <div class="color-edit">
-        <input id="color-picker" type="color" value="#38c759" aria-label="Swatch color" />
+        <button id="btn-color-chip" type="button" class="color-chip" title="Toggle HSV color picker" aria-label="Toggle color picker"></button>
         <label class="slider-inline">
           <span>Alpha</span>
           <input id="color-alpha" type="range" min="0.05" max="1" step="0.05" value="1" />
           <span id="color-alpha-val">1.00</span>
         </label>
       </div>
+      <div id="color-picker-host" class="color-picker-host"></div>
       <label class="check-row"><input id="chk-emissive" type="checkbox" /> Paint as emissive (unlit glow)</label>
     </div>
 

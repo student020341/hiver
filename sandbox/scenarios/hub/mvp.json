@@ -2,7 +2,7 @@
   "id": "hub/mvp",
   "scene": "hub",
   "title": "Hub MVP",
-  "status": "schema",
+  "status": "playable",
   "description": "Central Hive, edge staging pad, free-1 Drone floor, spawn and launch preview.",
   "biome": "grassy",
   "disk": { "radius": 4, "terrain": "ground" },

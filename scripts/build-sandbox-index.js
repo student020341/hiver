@@ -35,6 +35,7 @@ const scenarios = files.map((filePath) => {
     id,
     title: data.title || id,
     status: data.status || 'stub',
+    tier: data.tier || 'dev',
     description: data.description || '',
   };
 });
