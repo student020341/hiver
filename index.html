@@ -2,10 +2,111 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="refresh" content="0; url=./game/" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>hiver</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e1116;
+      --surface: #151a22;
+      --surface-hover: #1b222d;
+      --border: #263040;
+      --text: #e6edf3;
+      --muted: #8b98ab;
+      --accent: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 64px 20px 48px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 40px;
+      letter-spacing: 0.12em;
+      text-transform: lowercase;
+      color: var(--accent);
+    }
+    .sub {
+      margin: 0 0 32px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+    }
+    a.card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 18px 20px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    a.card:hover {
+      border-color: var(--accent);
+      background: var(--surface-hover);
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .card-desc {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .card-path {
+      margin-top: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--accent);
+    }
+    .note {
+      margin-top: 28px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+  </style>
 </head>
-<body style="background:#0e1116;color:#e6edf3;font-family:system-ui,sans-serif;padding:24px;">
-  <p>Redirecting to <a href="./game/" style="color:#4ade80;">hiver</a>…</p>
+<body>
+  <main>
+    <h1>hiver</h1>
+    <p class="sub">Zero-dependency WebGPU colony RTS / extraction prototype and tooling.</p>
+    <div class="grid">
+      <a class="card" href="./game/">
+        <span class="card-title">Game</span>
+        <span class="card-desc">Playable demo: Hub, Crystal Drop, Hunting Ground, and IndexedDB saves.</span>
+        <span class="card-path">./game/</span>
+      </a>
+      <a class="card" href="./sandbox/">
+        <span class="card-title">Sandbox</span>
+        <span class="card-desc">Isolated test fixtures for steering, scale/packing, combat, and the Hub loop.</span>
+        <span class="card-path">./sandbox/</span>
+      </a>
+      <a class="card" href="./tools/polyp/">
+        <span class="card-title">Polyp Modeler</span>
+        <span class="card-desc">Browser-based low-poly WebGPU asset editor, animation preview, and clip recorder.</span>
+        <span class="card-path">./tools/polyp/</span>
+      </a>
+    </div>
+    <p class="note">Requires WebGPU (enabled by default in Chrome, Edge, and Brave on Windows/macOS; on Linux Chromium/Brave, enable Vulkan and Unsafe WebGPU flags).</p>
+  </main>
 </body>
 </html>
