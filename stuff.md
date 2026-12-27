@@ -83,4 +83,35 @@
 - Keybind / usability polish pass.
 
 ## Break-Room Whiteboard
-*(empty)*
+
+### 2026-12-27 — Ergonomics, Sparse-First UI & Wild Gizmos
+- **Core UX Philosophy — Sparse-First / Clear Glass:**
+  - Permanent screen starts basically empty (no tooltip walls, no dashboard clutter unless explicitly summoned).
+  - Leader sequences and composable keybinds summon minimal, context-relevant UI clusters; advanced users can bind multi-panel HUD schemas to single presses if they prefer dense layouts.
+  - Visual cues live near the cursor/world instead of forcing eyes to corners; deeper details open on demand via summoned panels or pause/reference sheets.
+- **Playtest Insight (3 friends on demo):**
+  - Core controls clicked once nudged; friction was **discovering what just unlocked** (Lingers & Hunting Ground).
+  - Goal: next demo needs zero verbal explanation — clear screen by default, then **one-time spotlight cues** introduce new verbs and archive them so the canvas returns to calm.
+- **Diegetic, Faction-Specific Feature Unlocks:**
+  - On completing a tutorial/upgrade, the new UI item announces itself physically inside the UI:
+    - *Zerg:* creeping vein/root grows across screen, opens target menu, blooms the button like a flower.
+    - *Terran:* tiny SCV rolls in, bolts the new icon into place, leaves a short note with info + keybind.
+    - *Protoss:* digital spark streak warps straight into the UI slot.
+  - Each unlock offers a quick context card (*"what it is, where it lives, keybind"*) and saves to a **tagged Tip Log / Codex** for later lookup.
+  - *Open call:* start with a **faction-neutral base unlock** (reusable stand-in for future factions) or dive straight into goofy Zerg flavor first? Decide after checking how far apart the animations really are.
+- **Custom "Temporary Perspective" Gizmos (Sandbox Toybox):**
+  - Explore grounded → playful → gloriously weird tactile interfaces in a dedicated gizmo sandbox (inspired by CoD killstreak perspectives / tactile physical tools):
+    - *Game — Living Radial Compass:* cursor-anchored verb flick; dims non-matching targets while aiming.
+    - *Game — Inspector Loupe:* anti-tooltip magnifying ring revealing live unit stats on its bezel only while active.
+    - *Game — Patch-Cable Tethering:* drag a glowing thread from unit/squad to valid target sockets (Hive, crystal, buddy).
+    - *Polyp — Floor `+Z` Nose Arrow:* prevent future backwards creatures at a glance.
+    - *Polyp — Ship's Helm / Rotation Dial:* tactile spinning wheel with snap detents (`15°`, `45°`, `90°`, `180°`) and axis levers.
+    - *Polyp — Clay Cage / Tuning-Fork Motion Preview:* pullable corner cage + visual beat indicator for idle freq/phase.
+- **War Board & Multi-Scale Command (Long-Term):**
+  - One-key tactical overhead view stepping up the scale ladder: individual units → platoons & **Generals** (rule-based thresholds: HP peel, reinforce call-in, unit cap, retreat floor + fallback zone) → floored-average **activity heat map** across massive hex grids.
+  - **Stacked Faction Loupes:** magnifying lenses laid over heat-map hotspots to inspect deeper layers simultaneously without losing macro context.
+  - Late scenarios introduce scale safely using **ally-flagged (non-extractable) armies** so Hub economy stays untouched.
+  - *Reference to pull later:* sibling neural-network visualizer project (ideas + rendering optimizations for heat-map display).
+- **Immediate Next-Session Starting Point:**
+  1. Quick continuation of high-level planning if anything else bubbles up.
+  2. Exit Break Mode → build a **presentation / unlock sandbox** starting from a totally blank UI (just a Hive on screen as reference) to test clear-first onboarding and first unlock cues before touching the main demo or Polyp overhaul.
