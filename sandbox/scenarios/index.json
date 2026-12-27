@@ -15,6 +15,13 @@
       "description": "In-memory full cycle: spawn free Drone at Hub, launch Mission 0, mine/morph, extract, and watch the creep-absorption return cutscene."
     },
     {
+      "id": "missions/combat-intro",
+      "title": "Combat Intro (Hunt)",
+      "status": "playable",
+      "tier": "showcase",
+      "description": "Zero crystals — command Lingers and a Drone to hunt passive Wild Deer, harvest meat carcasses with multi-resource bags, and extract."
+    },
+    {
       "id": "missions/mission-0",
       "title": "Mission 0",
       "status": "playable",

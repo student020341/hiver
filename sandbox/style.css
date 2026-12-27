@@ -266,6 +266,40 @@ button:disabled {
   right: 14px;
 }
 
+.res-stack {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 148px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(21, 26, 34, 0.86);
+  backdrop-filter: blur(6px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.res-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.res-label {
+  color: var(--muted);
+}
+
+.res-val {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .hud-dock {
   position: absolute;
   left: 14px;
@@ -294,6 +328,18 @@ button:disabled {
 
 .hud-btn {
   font-weight: 600;
+}
+
+.hud-select {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .hud-btn.primary {
@@ -330,6 +376,27 @@ button:disabled {
   border-color: rgba(251, 191, 36, 0.9);
   background: rgba(251, 191, 36, 0.12);
 }
+
+.orb-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.res-orb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.counting-c { color: #22d3ee !important; }
+.counting-m { color: #f59e0b !important; }
 
 .scale-panel {
   position: absolute;

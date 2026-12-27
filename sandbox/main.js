@@ -7,6 +7,7 @@ import { mountMissionScene } from '../game/scenes/mission.js';
 import { mountScaleCheckScene } from './scenes/scale-check.js';
 import { mountSteeringScene } from './scenes/steering-test.js';
 import { mountLoopSmokeScene } from './scenes/loop-smoke.js';
+import { mountCombatIntroScene } from './scenes/combat-intro.js';
 
 const REGISTRY_URL = './scenarios/index.json';
 const SCENARIO_ID_RE = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i;
@@ -336,17 +337,20 @@ async function renderRunner(rawId) {
     el.runnerView.classList.add('hidden');
     el.sceneHost.classList.remove('hidden');
     try {
-      const [hub, mission, drone, hive, mineral] = await Promise.all([
+      const [hub, mission, combat, drone, hive, mineral, linger, deer] = await Promise.all([
         fetchJson('./scenarios/hub/mvp.json'),
         fetchJson('./scenarios/missions/mission-0.json'),
+        fetchJson('./scenarios/missions/combat-intro.json'),
         fetchJson('../assets/drone.json'),
         fetchJson('../assets/hive.json'),
         fetchJson('../assets/mineral.json'),
+        fetchJson('../assets/linger.json'),
+        fetchJson('../assets/deer.json'),
       ]);
       activeScene = await mountLoopSmokeScene({
         container: el.sceneHost,
-        maps: { hub, mission },
-        assets: { drone, hive, mineral },
+        maps: { hub, mission, combat },
+        assets: { drone, hive, mineral, linger, deer },
         ports: {
           txLog,
           onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
@@ -359,6 +363,36 @@ async function renderRunner(rawId) {
       });
     } catch (err) {
       showFallbackPreview(raw, `Failed to start Loop Smoke scene: ${err.message}`);
+    }
+    return;
+  }
+
+  if (validated.map.scene === 'combat-intro') {
+    el.runnerView.classList.add('hidden');
+    el.sceneHost.classList.remove('hidden');
+    try {
+      const [drone, hive, linger, deer] = await Promise.all([
+        fetchJson('../assets/drone.json'),
+        fetchJson('../assets/hive.json'),
+        fetchJson('../assets/linger.json'),
+        fetchJson('../assets/deer.json'),
+      ]);
+      activeScene = await mountCombatIntroScene({
+        container: el.sceneHost,
+        map: validated.map,
+        assets: { drone, hive, linger, deer },
+        ports: {
+          txLog,
+          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
+          onExtract: (payload) => {
+            recordTx(txLog, 'EXTRACT', `out=${payload.extracted.drones}D/${payload.extracted.lingers}L/${payload.extracted.hives}H meat=${payload.extracted.meat} crys=${payload.extracted.minerals}`);
+            el.portLog.textContent = `onExtract (combat-intro)\n${JSON.stringify(payload, null, 2)}`;
+            el.portLog.classList.remove('hidden');
+          },
+        },
+      });
+    } catch (err) {
+      showFallbackPreview(raw, `Failed to start Combat Intro scene: ${err.message}`);
     }
     return;
   }

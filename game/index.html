@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>hiver</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main id="scene-host" class="scene-host"></main>
+
+  <div id="title-overlay" class="title-overlay">
+    <div class="title-card">
+      <h1 class="title-logo">hiver</h1>
+      <p class="title-sub">Harvest · Morph · Hunt · Extract</p>
+      <div class="title-actions">
+        <button id="btn-play" type="button" class="title-btn primary">Play</button>
+        <button id="btn-new-game" type="button" class="title-btn hidden">New Save</button>
+      </div>
+      <p id="title-error" class="title-error hidden"></p>
+    </div>
+  </div>
+
+  <button id="btn-reset-save" type="button" class="corner-btn hidden" title="Wipe saved progress and restart">Reset Save</button>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -28,6 +28,8 @@ export const EntityState = Object.freeze({
   RETURN: 3,
   MORPHING: 4,
   ABSORB: 5,
+  ATTACK: 6,
+  OFFLOAD: 7,
 });
 
 // Resize a TypedArray to newCap while preserving existing contents.

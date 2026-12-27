@@ -1,4 +1,4 @@
-import { StorageDB } from './db.js';
+import { StorageDB } from '../../core/db.js';
 import { cloneModel, normalizeModel } from '../../core/model.js';
 
 // Client-side IndexedDB model library separate from disk JSON import/export.

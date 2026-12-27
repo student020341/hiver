@@ -88,6 +88,29 @@ export function appendCircleLines(out, cx, y, cz, radius, color, segments = 32) 
   }
 }
 
+// Append a ground-plane health ring: dim full track plus a green->amber->red arc matching hpRatio (0..1).
+export function appendHealthRingLines(out, cx, y, cz, radius, hpRatio, segments = 24) {
+  const ratio = Math.max(0, Math.min(1, hpRatio));
+  const litSegs = Math.round(ratio * segments);
+  // Shift color smoothly: green (>0.6), amber (0.3..0.6), red (<0.3).
+  const activeCol = ratio > 0.6
+    ? [0.29, 0.87, 0.5, 0.95]
+    : ratio > 0.3
+      ? [0.98, 0.76, 0.22, 0.95]
+      : [0.98, 0.32, 0.28, 0.98];
+  const dimCol = [0.18, 0.22, 0.26, 0.45];
+
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i / segments) * Math.PI * 2 - Math.PI * 0.5;
+    const a1 = ((i + 1) / segments) * Math.PI * 2 - Math.PI * 0.5;
+    const c = i < litSegs ? activeCol : dimCol;
+    out.push(
+      cx + Math.cos(a0) * radius, y, cz + Math.sin(a0) * radius, c[0], c[1], c[2], c[3],
+      cx + Math.cos(a1) * radius, y, cz + Math.sin(a1) * radius, c[0], c[1], c[2], c[3],
+    );
+  }
+}
+
 // Append hex outline edges for a list of axial cells into a line buffer array.
 export function appendZoneOutlineLines(out, cells, y, color) {
   for (const [q, r] of cells) {
@@ -104,19 +127,31 @@ export function appendZoneOutlineLines(out, cells, y, color) {
   }
 }
 
-// Bake uniform scale, shared vertical grounding offset, and subtle albedo brightness into model geometry.
-export function buildScaledModelGeometry(model, { scale = 1.0, brightness = 1.0 } = {}) {
+// Bake uniform scale, optional Z-roll (sideways flop), vertical squash, shared ground lift, and brightness.
+export function buildScaledModelGeometry(model, { scale = 1.0, brightness = 1.0, rollZ = 0, flattenY = 0 } = {}) {
   const geom = buildRenderGeometry(model, { isolateMode: 'all' });
   const opaque = new Float32Array(geom.opaque);
   const translucent = new Float32Array(geom.translucent);
+  const cr = Math.cos(rollZ);
+  const sr = Math.sin(rollZ);
+  const ySquash = 1.0 - Math.max(0, Math.min(0.92, flattenY));
 
   let minY = Infinity;
   for (const arr of [opaque, translucent]) {
     for (let i = 0; i < arr.length; i += 9) {
-      arr[i] *= scale;
-      arr[i + 1] *= scale;
-      arr[i + 2] *= scale;
-      if (arr[i + 1] < minY) minY = arr[i + 1];
+      let x = arr[i] * scale;
+      let y = arr[i + 1] * scale * ySquash;
+      const z = arr[i + 2] * scale;
+      if (rollZ !== 0) {
+        const rx = x * cr - y * sr;
+        const ry = x * sr + y * cr;
+        x = rx;
+        y = ry;
+      }
+      arr[i] = x;
+      arr[i + 1] = y;
+      arr[i + 2] = z;
+      if (y < minY) minY = y;
       arr[i + 3] = Math.min(1.0, arr[i + 3] * brightness);
       arr[i + 4] = Math.min(1.0, arr[i + 4] * brightness);
       arr[i + 5] = Math.min(1.0, arr[i + 5] * brightness);
@@ -327,7 +362,9 @@ export async function createWorldRenderer(canvas, onGpuError = null) {
       }
       const scale = opts.scale ?? 1.0;
       const brightness = opts.brightness ?? 1.0;
-      const { opaque, translucent: trans, groundLift } = buildScaledModelGeometry(model, { scale, brightness });
+      const rollZ = opts.rollZ ?? 0;
+      const flattenY = opts.flattenY ?? 0;
+      const { opaque, translucent: trans, groundLift } = buildScaledModelGeometry(model, { scale, brightness, rollZ, flattenY });
       if (opaque.length === 0 && trans.length === 0) {
         throw new Error(`Model "${model.name || kind}" produced zero triangles.`);
       }
@@ -382,8 +419,10 @@ export async function createWorldRenderer(canvas, onGpuError = null) {
         instBuf,
         instCap,
         bindGroup,
-        motion: model.motion || { idleSway: 0.06, lunge: 0.4, stagger: 0.5, flatten: 0.7 },
-        partCount: model.parts.length,
+        motion: opts.staticPose
+          ? { idleSway: 0, idleFreq: 2.4, lunge: 0, stagger: 0, flatten: 0 }
+          : (model.motion || { idleSway: 0.06, idleFreq: 2.4, lunge: 0.4, stagger: 0.5, flatten: 0.7 }),
+        partCount: opts.staticPose ? 0 : model.parts.length,
         instScratch: new Float32Array(instCap * FLOATS_PER_INSTANCE),
       });
     },

@@ -14,17 +14,31 @@ import { projectPoint } from './math.js';
 import { recordTx } from './txlog.js';
 
 export const DRONE_COST = 50;
+export const LINGER_COST = 25;
 export const HIVE_MORPH_COST = 50;
 export const HIVE_STORAGE_CAP = 500;
 export const DRONE_SPEED = 2.4;
+export const LINGER_SPEED = 3.1;
+export const DEER_SPEED = 0.7;
 export const HIVE_SPEED = 0.9;
 export const DRONE_CARGO_CAP = 20;
+export const LINGER_CARGO_CAP = 10;
 export const HARVEST_CHUNK = 10;
+export const LINGER_HARVEST_CHUNK = 5;
 export const HARVEST_INTERVAL = 1.0;
+export const LINGER_HARVEST_INTERVAL = 0.7;
 export const HARVEST_RANGE = 1.15;
+export const ATTACK_RANGE = 0.95;
 // STATIC_HIVE_R (0.95) + DRONE_STEER_R (0.30) = 1.25; +0.35 margin triggers cleanly from any side.
 export const DEPOSIT_RANGE = 1.60;
 export const ABSORB_RANGE = 1.60;
+
+// Base combat stats per entity kind (null means non-combatant).
+export const COMBAT_STATS = Object.freeze({
+  [EntityKind.DRONE]: { maxHp: 25, dmg: 3, atkInterval: 1.0, cargoCap: DRONE_CARGO_CAP, harvestChunk: HARVEST_CHUNK, harvestInterval: HARVEST_INTERVAL },
+  [EntityKind.LINGER]: { maxHp: 35, dmg: 10, atkInterval: 0.65, cargoCap: LINGER_CARGO_CAP, harvestChunk: LINGER_HARVEST_CHUNK, harvestInterval: LINGER_HARVEST_INTERVAL },
+  [EntityKind.DEER]: { maxHp: 50, dmg: 0, atkInterval: 0, meatDrop: 60 },
+});
 
 // Visual display scale, pick/collision radius, and albedo brightness per entity kind relative to HEX_RADIUS = 1.0.
 export const KIND_METRICS = Object.freeze({
@@ -83,9 +97,10 @@ export function populateWorldFromMap(world, map) {
     if (kind === EntityKind.NONE) continue;
     const [x, z] = hexToWorld(spec.q, spec.r, HEX_RADIUS);
     let flags = 0;
-    if (kind === EntityKind.DRONE) flags = EntityFlag.MOBILE;
+    if (kind === EntityKind.DRONE || kind === EntityKind.LINGER) flags = EntityFlag.MOBILE;
     if (kind === EntityKind.HIVE) flags = EntityFlag.BUILDING;
     if (kind === EntityKind.CRYSTAL) flags = EntityFlag.HARVESTABLE;
+    if (kind === EntityKind.DEER) flags = EntityFlag.MOBILE;
     const id = spawnEntity(world, {
       kind,
       flags,
@@ -316,6 +331,79 @@ export function settleExtractedHives(extractedHives, econ, txLog = null, paidHiv
   const debtPaid = (count - paidCount) * HIVE_MORPH_COST;
   recordTx(txLog, 'SETTLE_HIVES', `count=${count} paid=${paidCount} refund=${mineralRefund}`);
   return { standbyDrones: count, mineralRefund, debtPaid };
+}
+
+// Absorb a Drone or Linger into a Hive: checks remaining storage capacity (crystal + meat)
+// and refunds unit build cost (DRONE_COST or LINGER_COST) unless FREE_BASE is set.
+export function absorbUnitIntoHive(world, unitId, hiveId, bagSet = null, storageCap = HIVE_STORAGE_CAP, txLog = null) {
+  if (!isEntityAlive(world, unitId)) return { ok: false, reason: 'Invalid unit.' };
+  const kind = world.kind[unitId];
+  if (kind !== EntityKind.DRONE && kind !== EntityKind.LINGER) {
+    return { ok: false, reason: 'Select a Drone or Linger to absorb.' };
+  }
+  if (!isEntityAlive(world, hiveId) || world.kind[hiveId] !== EntityKind.HIVE) {
+    return { ok: false, reason: 'No Hive available to absorb into.' };
+  }
+
+  const isFree = kind === EntityKind.DRONE && (world.flags[unitId] & EntityFlag.FREE_BASE) !== 0;
+  const refund = isFree ? 0 : (kind === EntityKind.LINGER ? LINGER_COST : DRONE_COST);
+  const uBag = bagSet ? getOrCreateBag(bagSet, unitId) : null;
+  const hBag = bagSet ? getOrCreateBag(bagSet, hiveId) : null;
+  const uCrystal = uBag ? uBag.crystal : world.cargo[unitId];
+  const uMeat = uBag ? uBag.meat : 0;
+  const hUsed = hBag ? bagTotal(hBag) : world.stored[hiveId];
+  const gainTotal = uCrystal + uMeat + refund;
+
+  if (hUsed + gainTotal > storageCap) {
+    return {
+      ok: false,
+      reason: `Hive storage full (needs ${gainTotal} free, has ${Math.max(0, storageCap - hUsed)}).`,
+    };
+  }
+
+  if (hBag) {
+    hBag.crystal += uCrystal + refund;
+    hBag.meat += uMeat;
+    world.stored[hiveId] = hBag.crystal;
+  } else {
+    world.stored[hiveId] += uCrystal + refund;
+  }
+  destroyEntity(world, unitId);
+  const label = kind === EntityKind.LINGER ? 'linger' : 'drone';
+  recordTx(txLog, 'ABSORB_UNIT', `${label}#${unitId}->hive#${hiveId} +${uCrystal + refund}C/+${uMeat}M${isFree ? '(free)' : ''} stored=${world.stored[hiveId]}C/${hBag ? hBag.meat : 0}M`);
+  return { ok: true, kind, crystalAdded: uCrystal + refund, meatAdded: uMeat, refund, totalAdded: gainTotal };
+}
+
+// Find the closest alive Hive to (x, z) that still has free storage capacity.
+export function findNearestHiveWithRoom(world, bagSet, x, z, storageCap = HIVE_STORAGE_CAP, excludeId = -1) {
+  let bestId = -1;
+  let bestDist = Infinity;
+  for (let i = 0; i < world.highWater; i++) {
+    if (i === excludeId || world.alive[i] === 0 || world.kind[i] !== EntityKind.HIVE) continue;
+    const hBag = bagSet ? bagSet.get(i) : null;
+    const used = hBag ? bagTotal(hBag) : world.stored[i];
+    if (used >= storageCap) continue;
+    const d = Math.hypot(world.x[i] - x, world.z[i] - z);
+    if (d < bestDist) {
+      bestDist = d;
+      bestId = i;
+    }
+  }
+  return bestId;
+}
+
+// Transfer as much crystal/meat as fits from srcBag into dstBag up to dstCap. Returns { crystal, meat, total }.
+export function transferBag(srcBag, dstBag, dstCap) {
+  if (!srcBag || !dstBag) return { crystal: 0, meat: 0, total: 0 };
+  let room = Math.max(0, dstCap - bagTotal(dstBag));
+  const moveC = Math.min(srcBag.crystal || 0, room);
+  dstBag.crystal += moveC;
+  srcBag.crystal -= moveC;
+  room -= moveC;
+  const moveM = Math.min(srcBag.meat || 0, room);
+  dstBag.meat += moveM;
+  srcBag.meat -= moveM;
+  return { crystal: moveC, meat: moveM, total: moveC + moveM };
 }
 
 // Find the closest alive Hive to (x, z), optionally skipping excludeId.
@@ -563,12 +651,12 @@ export function selectEntitiesInScreenBox(world, box, viewProj, width, height, {
   for (let i = 0; i < world.highWater; i++) {
     if (world.alive[i] === 0) continue;
     const kind = world.kind[i];
-    if (kind !== EntityKind.DRONE && kind !== EntityKind.HIVE) continue;
+    if (kind !== EntityKind.DRONE && kind !== EntityKind.LINGER && kind !== EntityKind.HIVE) continue;
 
     const pt = projectPoint([world.x[i], world.y[i] + 0.3, world.z[i]], viewProj, width, height);
     if (!pt || pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
 
-    if ((world.flags[i] & EntityFlag.MOBILE) !== 0) mobiles.push(i);
+    if ((world.flags[i] & EntityFlag.MOBILE) !== 0 && kind !== EntityKind.DEER) mobiles.push(i);
     else if (kind === EntityKind.HIVE) hives.push(i);
   }
 
@@ -587,6 +675,59 @@ export function buildLaunchPayload(world, map, targetMissionId = 'missions/missi
   };
 }
 
+// Ensure a SparseSet cargo bag exists for entity id holding shared { crystal, meat } counts.
+export function getOrCreateBag(bagSet, id) {
+  let bag = bagSet.get(id);
+  if (!bag) {
+    bag = { crystal: 0, meat: 0 };
+    bagSet.set(id, bag);
+  }
+  return bag;
+}
+
+// Return the total resource units currently carried inside a bag.
+export function bagTotal(bag) {
+  return bag ? (bag.crystal + bag.meat) : 0;
+}
+
+// Add up to amount of resourceKey ('crystal' | 'meat') into bag without exceeding cap; returns amount added.
+export function addToBag(bag, resourceKey, amount, cap) {
+  const room = Math.max(0, cap - bagTotal(bag));
+  const take = Math.max(0, Math.min(amount, room));
+  if (take > 0) bag[resourceKey] = (bag[resourceKey] || 0) + take;
+  return take;
+}
+
+// Apply damage to targetId inside SparseSets hpSet/maxHpSet.
+// Triggers hurtAmt flash only when crossing a 20% maxHP threshold (or on lethal hit).
+export function applyThresholdDamage(world, hpSet, maxHpSet, targetId, dmg) {
+  if (!isEntityAlive(world, targetId) || !hpSet.has(targetId)) {
+    return { hit: false, flashed: false, killed: false, hp: 0 };
+  }
+  const maxHp = maxHpSet.get(targetId) || 1;
+  const prevHp = hpSet.get(targetId);
+  const nextHp = Math.max(0, prevHp - dmg);
+  const step20 = maxHp * 0.2;
+  // Compare integer 20% buckets so small hits flash every few bites while big hits flash every time.
+  const crossedThreshold = nextHp === 0 || Math.floor((prevHp - 1e-5) / step20) > Math.floor((nextHp - 1e-5) / step20);
+  hpSet.set(targetId, nextHp);
+  if (crossedThreshold) world.hurtAmt[targetId] = 1.0;
+  return { hit: true, flashed: crossedThreshold, killed: nextHp <= 0, hp: nextHp };
+}
+
+// Convert a defeated Deer into a harvestable meat carcass node in place (reuses deer.json mesh sunk low).
+export function convertDeerToCarcass(world, deerId, hpSet, meatAmount = 60) {
+  if (!isEntityAlive(world, deerId) || world.kind[deerId] !== EntityKind.DEER) return false;
+  world.flags[deerId] = EntityFlag.HARVESTABLE;
+  world.state[deerId] = EntityState.IDLE;
+  world.stored[deerId] = meatAmount;
+  world.y[deerId] = -0.14;
+  world.moveAmt[deerId] = 0;
+  world.hurtAmt[deerId] = 1.0;
+  if (hpSet) hpSet.remove(deerId);
+  return true;
+}
+
 // Check whether an entity's world position sits inside any cell of the specified zone.
 export function isInZone(world, id, map, zoneKind) {
   const zone = map.zones.find((z) => z.kind === zoneKind);
@@ -596,37 +737,49 @@ export function isInZone(world, id, map, zoneKind) {
 }
 
 // Compute what would be extracted vs left behind from the extract zone right now.
-export function buildExtractPayload(world, map) {
+export function buildExtractPayload(world, map, bagSet = null) {
   let dronesOut = 0;
+  let lingersOut = 0;
   let freeDronesOut = 0;
   let hivesOut = 0;
   let paidHivesOut = 0;
   let mineralsExtracted = 0;
+  let meatExtracted = 0;
   let dronesLeft = 0;
+  let lingersLeft = 0;
   let hivesLeft = 0;
   let mineralsLeft = 0;
+  let meatLeft = 0;
 
   for (let i = 0; i < world.highWater; i++) {
     if (world.alive[i] === 0) continue;
     const kind = world.kind[i];
-    if (kind !== EntityKind.DRONE && kind !== EntityKind.HIVE) continue;
+    if (kind !== EntityKind.DRONE && kind !== EntityKind.LINGER && kind !== EntityKind.HIVE) continue;
 
     const inside = isInZone(world, i, map, 'extract');
-    const carrying = kind === EntityKind.DRONE ? world.cargo[i] : world.stored[i];
+    const bag = bagSet ? bagSet.get(i) : null;
+    const unitCrystal = bag ? bag.crystal : (kind === EntityKind.DRONE ? world.cargo[i] : world.stored[i]);
+    const unitMeat = bag ? bag.meat : 0;
+
     if (inside) {
       if (kind === EntityKind.DRONE) {
         dronesOut++;
         if ((world.flags[i] & EntityFlag.FREE_BASE) !== 0) freeDronesOut++;
+      } else if (kind === EntityKind.LINGER) {
+        lingersOut++;
       } else {
         hivesOut++;
         if ((world.flags[i] & EntityFlag.FREE_MORPH) === 0) paidHivesOut++;
         if ((world.flags[i] & EntityFlag.FREE_BASE) !== 0) freeDronesOut++;
       }
-      mineralsExtracted += carrying;
+      mineralsExtracted += unitCrystal;
+      meatExtracted += unitMeat;
     } else {
       if (kind === EntityKind.DRONE) dronesLeft++;
+      else if (kind === EntityKind.LINGER) lingersLeft++;
       else hivesLeft++;
-      mineralsLeft += carrying;
+      mineralsLeft += unitCrystal;
+      meatLeft += unitMeat;
     }
   }
 
@@ -634,11 +787,19 @@ export function buildExtractPayload(world, map) {
     from: map.id,
     extracted: {
       drones: dronesOut,
+      lingers: lingersOut,
       hives: hivesOut,
       paidHives: paidHivesOut,
       freeDrones: freeDronesOut,
       minerals: mineralsExtracted,
+      meat: meatExtracted,
     },
-    leftBehind: { drones: dronesLeft, hives: hivesLeft, minerals: mineralsLeft },
+    leftBehind: {
+      drones: dronesLeft,
+      lingers: lingersLeft,
+      hives: hivesLeft,
+      minerals: mineralsLeft,
+      meat: meatLeft,
+    },
   };
 }

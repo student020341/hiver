@@ -16,12 +16,16 @@
 - **Future Logistics Ideas (TBD):**
   - *Hive-to-Hive mineral ferrying / eject:* Allow Drones to pull minerals out of one Hive (or pick up ejected piles) to carry to another when Overlords aren't available.
   - *Biomass re-absorption:* Units re-absorb into a Field Hive so the player can extract (or gamble transporting via Overlord) everything as one living unit.
-  - *Auto-bank arrival & saved loadouts:* Returning units march onto the Hub pad (capped visual count) and dissolve into the creep, auto-banking minerals and roster so loaded Hives can never be accidentally re-deployed into lava; support named loadout presets + `Last Deployed`.
+  - *Auto-bank arrival & saved loadouts:* Returning units march onto the Hub pad (capped visual count) and dissolve into the creep, auto-banking minerals, meat, and paid unit values so loaded Hives can never be accidentally re-deployed into lava. Planned Loadout Manager: **8 slots** (6 named presets + `Last Deployed` + `Last Returned`), with shortfall screen when players can't afford the full preset.
+  - *Budgeted per-faction brain / request queue:* At massive scale (`10k–100k+`), units enqueue decisions/requests into per-faction queues capped around `~400` evaluations/frame and `~4,000` queued (with backoff retry), preventing one huge player swarm from starving AI factions' planning budgets.
+  - *Follower / legion orders (future):* Optional follow-leader formation behavior (distinct from right-click cargo offload).
+  - *Absorbable buildings (future):* Extend unit absorption (`Drone`/`Linger`) to buildings once recovery/partial-refund design is locked.
   - *Late-game Reinforcement Transports:* Faction super-transports hold arbitrary reserve manifests (`{ kind: count }`) and stream units onto the field up to a player-configurable active cap (`4k–10k`), enabling "100k vs 100k" battles at steady FPS.
   - *Balance watch:* Track unpaid freebies via a single `freeDebt` integer (pays down before any absorption refund). Revisit RimWorld-style blueprint Hive construction (`1+` Hives = cost hauled by Drones, 1 Drone final ingredient).
 - **Contextual Feature Flags (`map.features`):** Gate both UI and hotkeys per scenario/tutorial/tech unlock (e.g., `workZones`, `morphHive`, `combat`).
-- **HUD & Resource Readout Direction:** Vertical resource stack with `tabular-nums` (prevents horizontal jitter) and `k/m/b` abbreviations past 4–5 digits (`50k`, `100m`, `120b`); keep **Available** as default counter, show **Available | Invested | Total** on hover/expand, and reflect total return on Extract.
+- **HUD & Resource Readout Direction:** Vertical resource stack with `tabular-nums` (prevents horizontal jitter) and `k/m/b` abbreviations past 4–5 digits (`50k`, `100m`, `120b`); keep **Available** as default counter, promote hover tooltips (**Available | Invested | Total**) into an expandable on-screen UI panel, and reflect total return on Extract.
 - **Loot Drops & Dynamic Haul Zones (TBD):** Destroyed Hives/haulers drop stored cargo as ground loot piles (potentially contested by other/neutral factions); player drags a haul directive over loot — either tagging items directly or creating a temporary haul zone that auto-clears once emptied.
+- **Corpse Salvage & Decay (TBD):** Defeated units (friendly, enemy, & neutral Deer kills) become harvestable carcass nodes — carried inventory extracts first, then unit build cost (highest cost/rarity first). A **global periodic corpse timer** ticks every few minutes: skips a grace tick or two for fresh kills, then steps every corpse down by `5–10%` down to a `~10%` floor (cheap and predictable at scale). The shrinking ground ring displays both harvest progress and decay remaining. Death poses bake per-species as separate static meshes (sideways flop + squash for Deer/humans, vertical squash for Zerg) behind an impact white flash.
 - **Connected-Creep Build Orders & Rearrangeable Hub (TBD):**
   - Structures connected on the same creep network unlock their unit recipes globally for that network (RimWorld-style unit build menu rather than clicking each building).
   - Player picks a **creep spawn point** where queued units emerge sequentially (pushing older units gently outward); calls for slightly larger creep footprints around Hives/structures.
@@ -59,6 +63,7 @@
   - Core loop: Drone scouting, crystal harvesting, morphing into Field Hive, creep-linked local storage, spawning additional Drones, RimWorld-style harvest/haul zones.
   - Pathfinding & swarm steering module (spatial hash / flow fields).
   - Creep visual R&D: cheap WebGPU **2D SDF metaball ground overlay** (organic merging shows linked hive storage; updates dynamically and recedes when a crawling Hive leaves a tile or breaks a link).
+  - *Creep meld balance:* Offloading/absorbing on creep (rather than directly into a Hive/Overlord) uses a dynamic vulnerability delay — slower cargo unload first, then faster unit meld — preventing `absorb → respawn` macro cheese while creating an interesting guard-the-haulers risk/reward option.
   - Basic extraction trigger (units + moving Field Hives depart and bank resources).
 
 ### Phase 4 — Hub Scene & Incremental Tech Tree
