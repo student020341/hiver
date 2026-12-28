@@ -86,6 +86,13 @@ function fmtNum(n) {
 // Mount the unified Mission WebGPU scene inside container using a validated core/map.js map.
 export async function mountMissionScene({ container, map, assets, initialSquad = null, econ = null, unlockedCombat = true, ports = {} }) {
   const onExtract = ports.onExtract || (() => {});
+  const onGuideEvent = ports.onGuideEvent || (() => {});
+  const registerGuideTargets = ports.registerGuideTargets || (() => {});
+  const isInputBlocked = ports.isInputBlocked || (() => false);
+  let collectedGuideSent = false;
+  let depletedGuideSent = false;
+  const evacuatingSet = new Set();
+  const evacBuffer = { drones: 0, lingers: 0, hives: 0, paidHives: 0, freeDrones: 0, minerals: 0, meat: 0 };
   const onStatus = ports.onStatus || (() => {});
   const txLog = ports.txLog || null;
   const sessionEcon = econ || {};
@@ -158,6 +165,11 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
   btnSpawnLinger.className = 'hud-btn primary';
   btnSpawnLinger.textContent = `Linger (${LINGER_COST}C) [L]`;
 
+  const btnUnitEvac = document.createElement('button');
+  btnUnitEvac.type = 'button';
+  btnUnitEvac.className = 'hud-btn warn hidden';
+  btnUnitEvac.textContent = 'Evacuate [X]';
+
   const btnSelectAll = document.createElement('button');
   btnSelectAll.type = 'button';
   btnSelectAll.className = 'hud-btn';
@@ -175,12 +187,18 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
   pathsInput.checked = true;
   chkPaths.append(pathsInput, document.createTextNode(' Paths'));
 
-  actionRow.append(btnMorph, btnDeposit, btnAbsorb, btnRoot, btnRevert, btnSpawn, btnSpawnLinger, btnSelectAll, btnExtract, chkPaths);
+  // Bottom-left dock holds only selected-unit status & contextual unit actions.
+  actionRow.append(btnMorph, btnDeposit, btnAbsorb, btnRoot, btnRevert, btnSpawn, btnSpawnLinger, btnUnitEvac);
   hudBottom.append(selectionLabel, actionRow);
+
+  // Global mission actions live inside Master Tray -> Actions [A].
+  const globalActionsEl = document.createElement('div');
+  globalActionsEl.className = 'gh-btn-row';
+  globalActionsEl.append(btnSelectAll, btnExtract, chkPaths);
 
   const hudHint = document.createElement('div');
   hudHint.className = 'hud-hint';
-  hudHint.textContent = 'RMB move/mine/hunt/offload · G deposit · V absorb · M morph · U root · B spawn · X extract';
+  hudHint.textContent = 'Tab: Menu · X: evacuate · RMB: orders';
 
   const toast = document.createElement('div');
   toast.className = 'hud-toast hidden';
@@ -190,7 +208,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
 
   const renderer = await createWorldRenderer(canvas, (msg) => onStatus(`GPU error: ${msg}`));
   const tileMap = expandMapTiles(map);
-  renderer.setTerrain(tileMap, 0.965);
+  renderer.setTerrain(tileMap, 1.0);
 
   const hasLingerAsset = Boolean(assets.linger);
   const hasDeerAsset = Boolean(assets.deer);
@@ -431,9 +449,16 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
     const lingers = countEntitiesByKind(world, EntityKind.LINGER);
     const hives = countEntitiesByKind(world, EntityKind.HIVE);
     const ext = buildExtractPayload(world, map, bagSet);
-    const padRefund = ext.extracted.paidHives * HIVE_MORPH_COST;
-    const padCrystalTotal = ext.extracted.minerals + padRefund;
-    const paidDronesOut = Math.max(0, ext.extracted.drones - (ext.extracted.freeDrones || 0));
+    const totalDronesOut = ext.extracted.drones + evacBuffer.drones;
+    const totalLingersOut = ext.extracted.lingers + evacBuffer.lingers;
+    const totalHivesOut = ext.extracted.hives + evacBuffer.hives;
+    const totalPaidHivesOut = ext.extracted.paidHives + evacBuffer.paidHives;
+    const totalFreeDronesOut = (ext.extracted.freeDrones || 0) + evacBuffer.freeDrones;
+    const totalMineralsOut = ext.extracted.minerals + evacBuffer.minerals;
+    const totalMeatOut = ext.extracted.meat + evacBuffer.meat;
+    const padRefund = totalPaidHivesOut * HIVE_MORPH_COST;
+    const padCrystalTotal = totalMineralsOut + padRefund;
+    const paidDronesOut = Math.max(0, totalDronesOut - totalFreeDronesOut);
     const paidDroneVal = paidDronesOut * DRONE_COST;
 
     rowCrystal.innerHTML = `<span class="res-label">Crystal</span><span class="res-val">${fmtNum(rc.crystalHeld)}</span>`;
@@ -444,8 +469,8 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
     rowNodes.innerHTML = rc.deerAlive > 0 || rc.deerMeat > 0
       ? `<span class="res-label">Targets</span><span class="res-val">${rc.deerAlive} Deer (${rc.deerMeat}M)</span>`
       : `<span class="res-label">Nodes</span><span class="res-val">${fmtNum(rc.crystalNodes)}C</span>`;
-    rowPad.innerHTML = `<span class="res-label">On Pad</span><span class="res-val">${padCrystalTotal}C / ${ext.extracted.meat}M</span>`;
-    rowPad.title = `Units: ${ext.extracted.drones}D (${paidDronesOut} paid = ${paidDroneVal}C)/${ext.extracted.lingers}L/${ext.extracted.hives}H | Crystal stored: ${ext.extracted.minerals} + Hive refund: ${padRefund} = ${padCrystalTotal} | Meat: ${ext.extracted.meat}`;
+    rowPad.innerHTML = `<span class="res-label">Extracted</span><span class="res-val">${padCrystalTotal}C / ${totalMeatOut}M</span>`;
+    rowPad.title = `Evacuated+Pad: ${totalDronesOut}D (${paidDronesOut} paid = ${paidDroneVal}C)/${totalLingersOut}L/${totalHivesOut}H | Stored: ${totalMineralsOut}C + Hive refund: ${padRefund}C = ${padCrystalTotal}C | Meat: ${totalMeatOut}M`;
 
     const singleId = selectedIds.length === 1 ? selectedIds[0] : -1;
     const singleKind = singleId >= 0 ? world.kind[singleId] : EntityKind.NONE;
@@ -469,14 +494,21 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
     btnSpawn.textContent = spawnCost === 0 ? 'Spawn Drone (Free) [B]' : `Spawn Drone (${spawnCost}) [B]`;
     btnSpawn.disabled = !(isSingleHive && (spawnCost === 0 || world.stored[singleId] >= spawnCost));
     btnSpawnLinger.classList.toggle('hidden', !(isSingleHive && unlockedCombat && hasLingerAsset));
+    const selectedMobile = selectedIds.filter((id) => (world.flags[id] & EntityFlag.MOBILE) !== 0 && world.kind[id] !== EntityKind.DEER);
+    btnUnitEvac.classList.toggle('hidden', selectedMobile.length === 0);
+    btnUnitEvac.textContent = selectedMobile.length > 1 ? `Evacuate ${selectedMobile.length} [X]` : 'Evacuate [X]';
     btnSpawnLinger.disabled = !(isSingleHive && world.stored[singleId] >= LINGER_COST);
-    btnExtract.textContent = `Extract (${padCrystalTotal}C/${ext.extracted.meat}M) [X]`;
+    btnExtract.textContent = selectedMobile.length > 0
+      ? `Evacuate ${selectedMobile.length}`
+      : `Finish (${padCrystalTotal}C/${totalMeatOut}M)`;
     btnExtract.title = rowPad.title;
 
     if (selectedIds.length === 0) {
+      actionRow.classList.add('hidden');
       selectionLabel.textContent = 'No selection';
       selectionLabel.title = '';
     } else if (singleKind === EntityKind.DRONE || singleKind === EntityKind.LINGER) {
+      actionRow.classList.remove('hidden');
       const m = KIND_METRICS[singleKind];
       const st = COMBAT_STATS[singleKind];
       const bag = bagSet.get(singleId) || { crystal: 0, meat: 0 };
@@ -487,19 +519,23 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
       selectionLabel.textContent = `${m.label} #${singleId} (${freeTag}) · ${hpTxt} · Bag ${bagTotal(bag)}/${st.cargoCap} (${bag.crystal}C/${bag.meat}M)`;
       selectionLabel.title = `Crystal: ${bag.crystal} | Meat: ${bag.meat}`;
     } else if (isSingleHive) {
+      actionRow.classList.remove('hidden');
       const bag = bagSet.get(singleId) || { crystal: 0, meat: 0 };
       const isFreeMorph = (world.flags[singleId] & EntityFlag.FREE_MORPH) !== 0;
       const morphVal = isFreeMorph ? 0 : HIVE_MORPH_COST;
       selectionLabel.textContent = `Field Hive #${singleId} (${isRooted ? 'Rooted' : 'Uprooted'} · ${isFreeMorph ? 'Free' : `Paid ${HIVE_MORPH_COST}`}) · ${bag.crystal}C / ${bag.meat}M`;
       selectionLabel.title = `Available crystal: ${bag.crystal} | Invested morph: ${morphVal} | Meat: ${bag.meat}`;
     } else if (singleKind === EntityKind.CRYSTAL) {
+      actionRow.classList.add('hidden');
       selectionLabel.textContent = `Mineral Crystal #${singleId} · ${world.stored[singleId]} left`;
     } else if (singleKind === EntityKind.DEER) {
+      actionRow.classList.add('hidden');
       const isCarcass = (world.flags[singleId] & EntityFlag.HARVESTABLE) !== 0;
       selectionLabel.textContent = isCarcass
         ? `Deer Carcass #${singleId} · ${world.stored[singleId]} meat left`
         : `Wild Deer #${singleId} · HP ${Math.ceil(hpSet.get(singleId) || 0)}/${maxHpSet.get(singleId) || 50}`;
     } else {
+      actionRow.classList.remove('hidden');
       const dC = selectedIds.filter((i) => world.kind[i] === EntityKind.DRONE).length;
       const lC = selectedIds.filter((i) => world.kind[i] === EntityKind.LINGER).length;
       const hC = selectedIds.filter((i) => world.kind[i] === EntityKind.HIVE).length;
@@ -529,6 +565,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
     rootedSet.add(res.id);
     world.flags[res.id] &= ~EntityFlag.MOBILE;
     selectedIds = [res.id];
+    onGuideEvent('morph_hive');
     showToast(res.cost > 0 ? `Morphed Field Hive (-${res.cost}C).` : 'Morphed free 1st Field Hive.');
     syncHud();
   }
@@ -540,9 +577,11 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
     if (rootedSet.has(id)) {
       rootedSet.delete(id);
       world.flags[id] |= EntityFlag.MOBILE;
+      onGuideEvent('hive_uprooted');
       showToast('Field Hive uprooted.', 1800);
     } else {
       rootedSet.add(id);
+      evacuatingSet.delete(id);
       world.flags[id] &= ~EntityFlag.MOBILE;
       world.state[id] = EntityState.IDLE;
       steer.paths.remove(id);
@@ -584,6 +623,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
     if (!res.ok) { showToast(res.reason); return; }
     getOrCreateBag(bagSet, hid).crystal = world.stored[hid];
     initEntity(res.id);
+    onGuideEvent('spawn_drone_mission');
     showToast(res.wasFree ? 'Spawned free floor Drone.' : `Spawned Drone (-${res.cost}C).`);
     syncHud();
   }
@@ -662,20 +702,122 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
   }
 
   function handleSelectAll() {
+    // Match drag-select rules: include mobile units and uprooted Hives, excluding rooted buildings.
     selectedIds = [];
     for (let i = 0; i < world.highWater; i++) {
       const k = world.kind[i];
-      if (world.alive[i] === 1 && (k === EntityKind.DRONE || k === EntityKind.LINGER || k === EntityKind.HIVE)) {
+      if (world.alive[i] === 0) continue;
+      if (k === EntityKind.DRONE || k === EntityKind.LINGER || (k === EntityKind.HIVE && (world.flags[i] & EntityFlag.MOBILE) !== 0)) {
         selectedIds.push(i);
       }
     }
     syncHud();
   }
 
+  // Return the world center of the nearest cell in the mission extract zone.
+  function findNearestExtractPoint(wx, wz) {
+    if (!extractZone || extractZone.cells.length === 0) return null;
+    let best = null;
+    let bestD = Infinity;
+    for (const [q, r] of extractZone.cells) {
+      const [px, pz] = hexToWorld(q, r, HEX_RADIUS);
+      const d = Math.hypot(px - wx, pz - wz);
+      if (d < bestD) { bestD = d; best = [px, pz]; }
+    }
+    return best;
+  }
+
+  // Bank an evacuating unit into evacBuffer and remove it from the active field.
+  function bankUnitToEvac(id) {
+    const k = world.kind[id];
+    const bag = bagSet.get(id);
+    const crystal = bag ? bag.crystal : world.stored[id];
+    const meat = bag ? bag.meat : 0;
+    if (k === EntityKind.DRONE) {
+      evacBuffer.drones++;
+      if ((world.flags[id] & EntityFlag.FREE_BASE) !== 0) evacBuffer.freeDrones++;
+    } else if (k === EntityKind.LINGER) {
+      evacBuffer.lingers++;
+    } else if (k === EntityKind.HIVE) {
+      evacBuffer.hives++;
+      if ((world.flags[id] & EntityFlag.FREE_MORPH) === 0) evacBuffer.paidHives++;
+      if ((world.flags[id] & EntityFlag.FREE_BASE) !== 0) evacBuffer.freeDrones++;
+    }
+    evacBuffer.minerals += crystal;
+    evacBuffer.meat += meat;
+    const label = KIND_METRICS[k]?.label || 'Unit';
+    orderMarker = { x: world.x[id], z: world.z[id], color: [0.29, 0.87, 0.5, 1], ttl: 0.7 };
+    evacuatingSet.delete(id);
+    rootedSet.delete(id);
+    steer.paths.remove(id);
+    destroyEntity(world, id);
+    selectedIds = selectedIds.filter((sid) => sid !== id);
+    recordTx(txLog, 'EVAC', `${label}#${id} +${crystal}C/+${meat}M`);
+    showToast(`${label} extracted (+${crystal}C${meat ? `/+${meat}M` : ''}).`, 1800);
+  }
+
+  // Finish the mission by merging already-evacuated units with any units standing on the pad.
+  function finishMissionExtract(ext) {
+    const merged = {
+      ...ext,
+      extracted: {
+        drones: ext.extracted.drones + evacBuffer.drones,
+        lingers: ext.extracted.lingers + evacBuffer.lingers,
+        hives: ext.extracted.hives + evacBuffer.hives,
+        paidHives: ext.extracted.paidHives + evacBuffer.paidHives,
+        freeDrones: (ext.extracted.freeDrones || 0) + evacBuffer.freeDrones,
+        minerals: ext.extracted.minerals + evacBuffer.minerals,
+        meat: ext.extracted.meat + evacBuffer.meat,
+      },
+    };
+    onExtract(merged);
+  }
+
+  // Order selected mobile units to rush to the nearest extract pad cell.
+  function handleEvacuateSelected() {
+    pruneSelection();
+    const selectedMobile = selectedIds.filter((id) => (world.flags[id] & EntityFlag.MOBILE) !== 0 && world.kind[id] !== EntityKind.DEER);
+    if (selectedMobile.length === 0 || !extractZone || extractZone.cells.length === 0) return;
+    const obstacles = buildObstacles();
+    let ordered = 0;
+    for (const id of selectedMobile) {
+      const pt = findNearestExtractPoint(world.x[id], world.z[id]);
+      if (!pt) continue;
+      world.targetId[id] = -1;
+      world.targetGen[id] = 0;
+      assignSteeredGoal(world, steer, id, pt[0], pt[1], tileMap, obstacles);
+      world.state[id] = EntityState.MOVE;
+      evacuatingSet.add(id);
+      ordered++;
+    }
+    if (ordered > 0) {
+      const [ox, oz] = findNearestExtractPoint(world.x[selectedMobile[0]], world.z[selectedMobile[0]]) || [0, 0];
+      orderMarker = { x: ox, z: oz, color: [0.29, 0.87, 0.5, 1], ttl: 0.7 };
+      showToast(`${ordered} unit(s) rushing to extract.`, 1800);
+      syncHud();
+    }
+  }
+
+  // Click handler for Actions menu button: evacuate selection if present, else finish/abandon run.
   function handleExtract() {
-    const payload = buildExtractPayload(world, map, bagSet);
-    onExtract(payload);
-    showToast(`Extracted ${payload.extracted.drones}D/${payload.extracted.lingers}L/${payload.extracted.hives}H (${payload.extracted.minerals}C, ${payload.extracted.meat}M).`, 3600);
+    pruneSelection();
+    const selectedMobile = selectedIds.filter((id) => (world.flags[id] & EntityFlag.MOBILE) !== 0 && world.kind[id] !== EntityKind.DEER);
+    if (selectedMobile.length > 0 && extractZone && extractZone.cells.length > 0) {
+      handleEvacuateSelected();
+      return;
+    }
+
+    const ext = buildExtractPayload(world, map, bagSet);
+    const totalAlive = countEntitiesByKind(world, EntityKind.DRONE)
+      + countEntitiesByKind(world, EntityKind.LINGER)
+      + countEntitiesByKind(world, EntityKind.HIVE);
+    const leftCount = totalAlive - (ext.extracted.drones + ext.extracted.lingers + ext.extracted.hives);
+    if (leftCount > 0) {
+      if (!confirm(`${leftCount} unit(s) still on the field will be left behind. Extract now and return to the Hub?`)) {
+        return;
+      }
+    }
+    finishMissionExtract(ext);
   }
 
   btnMorph.onclick = handleMorph;
@@ -685,13 +827,24 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
   btnRevert.onclick = handleRevert;
   btnSpawn.onclick = handleSpawn;
   btnSpawnLinger.onclick = handleSpawnLinger;
+  btnUnitEvac.onclick = handleEvacuateSelected;
   btnSelectAll.onclick = handleSelectAll;
   btnExtract.onclick = handleExtract;
+  registerGuideTargets({
+    mission_morph: () => btnMorph,
+    mission_spawn_drone: () => btnSpawn,
+    mission_absorb: () => btnAbsorb,
+    mission_uproot: () => btnRoot,
+    mission_extract: () => (btnUnitEvac.classList.contains('hidden') ? btnExtract : btnUnitEvac),
+    hunt_extract: () => (btnUnitEvac.classList.contains('hidden') ? btnExtract : btnUnitEvac),
+  }, globalActionsEl);
 
   const input = createInputController(canvas, {
+    rightClickOnDown: true,
     onZoom: (delta) => zoomRtsCamera(camera, delta),
     onOrbit: (dx, dy) => orbitRtsCamera(camera, dx, dy),
     onKey: (code) => {
+      if (isInputBlocked()) return;
       if (code === 'KeyM') handleMorph();
       else if (code === 'KeyG') handleDeposit();
       else if (code === 'KeyU') handleToggleRoot();
@@ -699,7 +852,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
       else if (code === 'KeyR') handleRevert();
       else if (code === 'KeyB') handleSpawn();
       else if (code === 'KeyL') handleSpawnLinger();
-      else if (code === 'KeyX') handleExtract();
+      else if (code === 'KeyX') handleEvacuateSelected();
     },
     onBoxDrag: (box, e) => {
       dragBoxEl.style.left = `${Math.min(box.x0, box.x1)}px`;
@@ -731,6 +884,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
       } else if (button === 2) {
         pruneSelection();
         if (selectedIds.length === 0) return;
+        for (const id of selectedIds) evacuatingSet.delete(id);
         const obstacles = buildObstacles();
         const target = pickEntityAtWorld(world, hit[0], hit[2]);
 
@@ -912,9 +1066,19 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
             const bag = getOrCreateBag(bagSet, i);
             const resKey = world.kind[cid] === EntityKind.DEER ? 'meat' : 'crystal';
             const take = addToBag(bag, resKey, Math.min(stats.harvestChunk, world.stored[cid]), stats.cargoCap);
+            if (take > 0 && !collectedGuideSent) {
+              collectedGuideSent = true;
+              onGuideEvent('resource_collected', { id: resKey });
+            }
             syncBagToWorld(i);
             world.stored[cid] -= take;
-            if (world.stored[cid] === 0 && !toDestroy.includes(cid)) toDestroy.push(cid);
+            if (world.stored[cid] === 0 && !toDestroy.includes(cid)) {
+              toDestroy.push(cid);
+              if (resKey === 'crystal' && !depletedGuideSent && countEntitiesByKind(world, EntityKind.CRYSTAL) <= 1) {
+                depletedGuideSent = true;
+                onGuideEvent('crystal_depleted');
+              }
+            }
             if (bagTotal(bag) >= stats.cargoCap || world.stored[cid] === 0) {
               const hid = findNearestHive(world, world.x[i], world.z[i]);
               if (hid >= 0) { steerToEntityMargin(i, hid, DEPOSIT_RANGE - 0.12, obstacles); world.state[i] = EntityState.RETURN; }
@@ -996,6 +1160,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
           repathCooldown.delete(i);
           const res = absorbUnitIntoHive(world, i, targetHive, bagSet, HIVE_STORAGE_CAP, txLog);
           if (res.ok) {
+            onGuideEvent('unit_absorbed');
             showToast(`Absorbed ${KIND_METRICS[res.kind].label} (+${res.crystalAdded}C${res.meatAdded ? `/+${res.meatAdded}M` : ''}).`, 1800);
           } else {
             world.state[i] = EntityState.IDLE;
@@ -1009,6 +1174,32 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
       }
     }
     for (const cid of toDestroy) destroyEntity(world, cid);
+
+    // Check evacuating units arriving at any extract pad cell and bank them into evacBuffer.
+    if (evacuatingSet.size > 0 && extractZone && extractZone.cells.length > 0) {
+      const doneIds = [];
+      for (const id of evacuatingSet) {
+        if (world.alive[id] === 0) { doneIds.push(id); continue; }
+        for (const [q, r] of extractZone.cells) {
+          const [px, pz] = hexToWorld(q, r, HEX_RADIUS);
+          if (Math.hypot(world.x[id] - px, world.z[id] - pz) <= 0.85) {
+            doneIds.push(id);
+            break;
+          }
+        }
+      }
+      for (const id of doneIds) {
+        if (world.alive[id] === 1) bankUnitToEvac(id);
+        else evacuatingSet.delete(id);
+      }
+      // If every player unit has evacuated off the field, return to the Hub automatically.
+      const remaining = countEntitiesByKind(world, EntityKind.DRONE)
+        + countEntitiesByKind(world, EntityKind.LINGER)
+        + countEntitiesByKind(world, EntityKind.HIVE);
+      if (remaining === 0 && (evacBuffer.drones + evacBuffer.lingers + evacBuffer.hives) > 0) {
+        finishMissionExtract(buildExtractPayload(world, map, bagSet));
+      }
+    }
   }
 
   let rafId = 0;
@@ -1023,7 +1214,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
     lastMs = nowMs;
     const elapsed = (nowMs - startMs) / 1000;
 
-    updateRtsCamera(camera, input.getAxes(), dt);
+    if (!isInputBlocked()) updateRtsCamera(camera, input.getAxes(), dt);
     const obstacles = buildObstacles();
     if (hasDeerAsset) tickDeerWander(dt, obstacles);
 

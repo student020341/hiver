@@ -2,7 +2,7 @@
 // Run with: node tests/economy-conservation.test.mjs
 
 import assert from 'node:assert/strict';
-import { EntityKind, EntityFlag, createWorld, spawnEntity } from '../core/ecs.js';
+import { EntityKind, EntityFlag, createWorld, spawnEntity, destroyEntity } from '../core/ecs.js';
 import {
   DRONE_COST,
   HIVE_STORAGE_CAP,
@@ -81,4 +81,34 @@ import { createTxLog, formatTxLog } from '../core/txlog.js';
   const s = settleExtractedHives(2, null, null, 1);
   assert.deepEqual(s, { standbyDrones: 2, mineralRefund: 50, debtPaid: 50 });
   console.log(`PASS repro 3 (mixed extract) | ${JSON.stringify(s)}`);
+}
+
+// Repro 4: Evacuating a FREE_BASE | FREE_MORPH Hive alongside multiple FREE_BASE Drones must refund 0C.
+{
+  const world = createWorld(64);
+  const econ = {};
+  const d0 = spawnEntity(world, { kind: EntityKind.DRONE, flags: EntityFlag.MOBILE | EntityFlag.FREE_BASE, x: 0, y: 0, z: 0 });
+  const m = morphDroneToHive(world, d0, econ);
+  assert.equal(m.ok, true);
+  assert.equal(m.cost, 0);
+  const hive = m.id;
+  let evacFreeDrones = 0;
+  let evacDrones = 0;
+  for (let i = 0; i < 3; i++) {
+    const s = spawnDroneFromHive(world, hive, 1, econ);
+    assert.equal(s.ok, true);
+    assert.equal(s.wasFree, true);
+    if ((world.flags[s.id] & EntityFlag.FREE_BASE) !== 0) evacFreeDrones++;
+    evacDrones++;
+    destroyEntity(world, s.id);
+  }
+  const isPaidHive = (world.flags[hive] & EntityFlag.FREE_MORPH) === 0 ? 1 : 0;
+  if ((world.flags[hive] & EntityFlag.FREE_BASE) !== 0) evacFreeDrones++;
+  const settle = settleExtractedHives(1, null, null, isPaidHive);
+  const totalDronesBack = evacDrones + settle.standbyDrones;
+  const paidDronesBack = Math.max(0, totalDronesBack - evacFreeDrones);
+  const gainCrystal = settle.mineralRefund + paidDronesBack * DRONE_COST;
+  assert.equal(paidDronesBack, 0);
+  assert.equal(gainCrystal, 0);
+  console.log('PASS repro 4 (free-hive evac + looped free drones) | gainCrystal=0');
 }

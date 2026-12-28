@@ -1,0 +1,16 @@
+{
+  "id": "test/ui-unlocks",
+  "scene": "ui-unlocks",
+  "title": "UI & Unlock Presentation",
+  "status": "playable",
+  "description": "Clear-glass Hive canvas testing the persistent edge nub, Tab/click Master Tray, closing-ring unlock cues, mixed mouse/keybind parity, and slide-in System Wiki.",
+  "biome": "grassy",
+  "disk": { "radius": 2, "terrain": "ground" },
+  "overrides": [
+    { "q": 0, "r": 0, "terrain": "pad" }
+  ],
+  "zones": [],
+  "entities": [],
+  "triggers": [],
+  "economy": { "freeDroneFloor": 1, "startingMinerals": 0 }
+}

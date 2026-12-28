@@ -8,6 +8,7 @@ import { mountScaleCheckScene } from './scenes/scale-check.js';
 import { mountSteeringScene } from './scenes/steering-test.js';
 import { mountLoopSmokeScene } from './scenes/loop-smoke.js';
 import { mountCombatIntroScene } from './scenes/combat-intro.js';
+import { mountUiUnlocksScene } from './scenes/ui-unlocks.js';
 
 const REGISTRY_URL = './scenarios/index.json';
 const SCENARIO_ID_RE = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i;
@@ -393,6 +394,25 @@ async function renderRunner(rawId) {
       });
     } catch (err) {
       showFallbackPreview(raw, `Failed to start Combat Intro scene: ${err.message}`);
+    }
+    return;
+  }
+
+  if (validated.map.scene === 'ui-unlocks') {
+    el.runnerView.classList.add('hidden');
+    el.sceneHost.classList.remove('hidden');
+    try {
+      const hive = await fetchJson('../assets/hive.json');
+      activeScene = await mountUiUnlocksScene({
+        container: el.sceneHost,
+        map: validated.map,
+        assets: { hive },
+        ports: {
+          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
+        },
+      });
+    } catch (err) {
+      showFallbackPreview(raw, `Failed to start UI Unlocks scene: ${err.message}`);
     }
     return;
   }

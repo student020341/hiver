@@ -50,6 +50,9 @@ function fmtNum(n) {
 // Mount the live Hub WebGPU scene inside container using a validated core/map.js map.
 export async function mountHubScene({ container, map, assets, initialState = null, econ = null, missions = null, unlockedCombat = true, ports = {} }) {
   const onLaunch = ports.onLaunch || (() => {});
+  const onGuideEvent = ports.onGuideEvent || (() => {});
+  const registerGuideTargets = ports.registerGuideTargets || (() => {});
+  const isInputBlocked = ports.isInputBlocked || (() => false);
   const onStatus = ports.onStatus || (() => {});
   const txLog = ports.txLog || null;
   const sessionEcon = econ || {};
@@ -126,16 +129,22 @@ export async function mountHubScene({ container, map, assets, initialState = nul
   btnLaunch.type = 'button';
   btnLaunch.className = 'hud-btn warn';
 
+  // Bottom-left dock holds only Hub unit creation / selected-unit actions.
   actionRow.append(btnSpawnDrone);
   if (assets.linger && unlockedCombat) actionRow.append(btnSpawnLinger);
-  actionRow.append(btnRedeploy, btnAbsorb, missionSelect, btnLaunch);
+  actionRow.append(btnAbsorb);
   hudBottom.append(selectionLabel, actionRow);
+
+  // Global Hub deployment actions live inside Master Tray -> Actions [A].
+  const globalActionsEl = document.createElement('div');
+  globalActionsEl.className = 'gh-btn-row';
+  globalActionsEl.append(btnRedeploy, missionSelect, btnLaunch);
 
   const hudHint = document.createElement('div');
   hudHint.className = 'hud-hint';
   hudHint.textContent = unlockedCombat
-    ? 'WASD pan · Wheel zoom · Q/E orbit · B spawn Drone · L spawn Linger · Launch mission'
-    : 'WASD pan · Wheel zoom · Q/E orbit · B spawn Drone · Launch Crystal Drop';
+    ? 'Tab: Menu · B/L: spawn · RMB: orders'
+    : 'Tab: Menu · B: spawn · RMB: orders';
 
   const toast = document.createElement('div');
   toast.className = 'hud-toast hidden';
@@ -145,7 +154,7 @@ export async function mountHubScene({ container, map, assets, initialState = nul
 
   const renderer = await createWorldRenderer(canvas, (msg) => onStatus(`GPU error: ${msg}`));
   const tileMap = expandMapTiles(map);
-  renderer.setTerrain(tileMap, 0.965);
+  renderer.setTerrain(tileMap, 1.0);
 
   renderer.registerMesh(EntityKind.DRONE, normalizeModel(assets.drone), KIND_METRICS[EntityKind.DRONE]);
   renderer.registerMesh(EntityKind.HIVE, normalizeModel(assets.hive), KIND_METRICS[EntityKind.HIVE]);
@@ -393,6 +402,7 @@ export async function mountHubScene({ container, map, assets, initialState = nul
     const res = spawnDroneAtStaging(world, map, hiveId, sceneState, sessionEcon, txLog);
     if (!res.ok) { showToast(res.reason, 2200); return; }
     selectedIds = [res.id];
+    onGuideEvent('spawn_drone');
     showToast(res.wasFree ? 'Spawned free floor Drone.' : `Spawned Drone (-${res.cost}C).`, 1800);
     syncHud();
   }
@@ -415,6 +425,7 @@ export async function mountHubScene({ container, map, assets, initialState = nul
       angle: Math.PI * 0.5,
     });
     selectedIds = [id];
+    onGuideEvent('spawn_linger');
     recordTx(txLog, 'SPAWN_LINGER', `linger#${id} cost=${LINGER_COST} stored=${currentMinerals()}`);
     showToast(`Spawned Linger (-${LINGER_COST}C).`, 1800);
     syncHud();
@@ -501,11 +512,22 @@ export async function mountHubScene({ container, map, assets, initialState = nul
   btnRedeploy.onclick = handleRedeploy;
   btnAbsorb.onclick = handleAbsorb;
   btnLaunch.onclick = handleLaunch;
+  missionSelect.onchange = () => {
+    onGuideEvent('mission_selected', { id: missionSelect.value });
+  };
+  registerGuideTargets({
+    hub_spawn: () => btnSpawnDrone,
+    hub_launch: () => btnLaunch,
+    hub_combat_unlock: () => btnSpawnLinger,
+    hub_hunt_mission: () => missionSelect,
+  }, globalActionsEl);
 
   const input = createInputController(canvas, {
+    rightClickOnDown: true,
     onZoom: (delta) => zoomRtsCamera(camera, delta),
     onOrbit: (dx, dy) => orbitRtsCamera(camera, dx, dy),
     onKey: (code) => {
+      if (isInputBlocked()) return;
       if (code === 'KeyB') handleSpawnDrone();
       else if (code === 'KeyL') handleSpawnLinger();
       else if (code === 'KeyV') handleAbsorb();
@@ -562,7 +584,7 @@ export async function mountHubScene({ container, map, assets, initialState = nul
     lastMs = nowMs;
     const elapsed = (nowMs - startMs) / 1000;
 
-    updateRtsCamera(camera, input.getAxes(), dt);
+    if (!isInputBlocked()) updateRtsCamera(camera, input.getAxes(), dt);
     tickMovement(world, dt);
 
     if (absorbActors.length > 0 && hiveId >= 0) {

@@ -41,6 +41,13 @@
       "status": "playable",
       "tier": "dev",
       "description": "18 Drones funnel through a 2-Hive corridor while a wide moving Hive (Ultralisk stand-in) routes around the outside."
+    },
+    {
+      "id": "test/ui-unlocks",
+      "title": "UI & Unlock Presentation",
+      "status": "playable",
+      "tier": "dev",
+      "description": "Clear-glass Hive canvas testing the persistent edge nub, Tab/click Master Tray, closing-ring unlock cues, mixed mouse/keybind parity, and slide-in System Wiki."
     }
   ]
 }

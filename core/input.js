@@ -56,8 +56,16 @@ export function createInputController(canvas, handlers = {}) {
       canvas.setPointerCapture(e.pointerId);
       return;
     }
-    if (e.button === 0 || e.button === 2) {
+    if (e.button === 0) {
       downInfo = { button: e.button, startX: pos.x, startY: pos.y, moved: false };
+      return;
+    }
+    if (e.button === 2) {
+      if (handlers.rightClickOnDown && handlers.onClick) {
+        handlers.onClick(pos.x, pos.y, 2, e);
+      } else {
+        downInfo = { button: e.button, startX: pos.x, startY: pos.y, moved: false };
+      }
     }
   };
 

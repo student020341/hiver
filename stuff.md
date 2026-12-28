@@ -115,3 +115,11 @@
 - **Immediate Next-Session Starting Point:**
   1. Quick continuation of high-level planning if anything else bubbles up.
   2. Exit Break Mode → build a **presentation / unlock sandbox** starting from a totally blank UI (just a Hive on screen as reference) to test clear-first onboarding and first unlock cues before touching the main demo or Polyp overhaul.
+- **UI System Ideas Parked After `test/ui-unlocks` (Decide once more panels exist):**
+  - *4-Edge Nub & Master Tray:* Bottom / Top / Left / Right anchor + `Hide nub (Tab only)` toggle; click & `Tab` share identical toggle behavior; steady outline + fading wave pulse highlight.
+  - *Saved UI Layout Presets (`Tab › U › <key>`):* User-defined arrangements of open panels/HUD complexity summoned via radial or hotkey grid (default presets taught in later missions). High-signal winner for keeping sparse-first while supporting power-user dashboards.
+  - *Window Chaining:* Drag a small chain handle between two floating windows so moving any window drags its linked cluster together with preserved relative offsets.
+  - *Directional Sprouting UI Tree (experimental):* Panels grow outward from the nub edge toward screen center indefinitely as a scrollable ribbon (`Q`/`E` or drag to step along). Revisit only once we have enough simultaneous panels to judge whether it's cleaner than free-floating clusters.
+  - *Context Focus Stack:* Formalize topmost-surface ownership of single-letter keys (e.g., `W` = pan in World context, `W` = Wiki in Tray context) once overlapping surfaces grow.
+  - *Single Input Gatekeeper (`core/input-router.js`):* Route all keyboard/pointer events through one mode-aware dispatcher (`world`, `tray`, `wiki`, future `war-board`) instead of letting separate listeners check `isInputBlocked()` or call `stopImmediatePropagation()`.
+  - *Adaptive Tip Cooldown:* Start with a `1000ms` grace pause between consecutive tutorial cues (prevents accidental double-click skips); allow shortening to `~500ms` or per-entry `cooldownMs` for mid-game tips.
