@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>polyp v2 — mutation modeler</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="error" class="error hidden"></div>
+
+  <!-- Minimal top-left strip: unified context + transform tool -->
+  <header class="bar bar-left">
+    <div class="seg" id="ctx-buttons" title="Transform context (1-4)">
+      <button type="button" data-ctx="model">Model <kbd>1</kbd></button>
+      <button type="button" data-ctx="part" class="active">Part <kbd>2</kbd></button>
+      <button type="button" data-ctx="vertex">Vert <kbd>3</kbd></button>
+      <button type="button" data-ctx="brush">Brush <kbd>4</kbd></button>
+    </div>
+    <div class="seg" id="tool-buttons" title="Unified transform (G / R / S)">
+      <button type="button" data-tool="move" class="active">Move <kbd>G</kbd></button>
+      <button type="button" data-tool="rotate">Rot <kbd>R</kbd></button>
+      <button type="button" data-tool="scale">Scale <kbd>S</kbd></button>
+    </div>
+    <button id="btn-mirror" type="button" class="toggle-btn active" title="Toggle X-Mirror symmetry (X)">X-Mirror <kbd>X</kbd></button>
+    <button id="btn-animate" type="button" class="toggle-btn active" title="Toggle live animation preview">Anim</button>
+  </header>
+
+  <!-- Minimal top-right strip: file actions + radial trigger -->
+  <header class="bar bar-right">
+    <input id="model-name" type="text" value="untitled" aria-label="Model name" />
+    <button id="btn-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
+    <button id="btn-redo" type="button" disabled title="Redo (Ctrl+Y)">Redo</button>
+    <button id="btn-import" type="button">Import</button>
+    <button id="btn-export" type="button" class="primary">Export</button>
+    <button id="btn-wiki" type="button" title="Reference Wiki (?)">Wiki <kbd>?</kbd></button>
+    <button id="btn-radial" type="button" title="Grouped Menu (Space -> group -> item)">Menu <kbd>Space</kbd></button>
+  </header>
+
+  <button id="clean-pill" type="button" class="clean-pill hidden">Clean preview — press Shift+H or click</button>
+
+  <!-- Left-side searchable Wiki drawer (never covers right editing drawers) -->
+  <aside id="wiki" class="wiki hidden" aria-label="Polyp v2 Wiki">
+    <div class="drawer-head">
+      <h2>Wiki</h2>
+      <button id="btn-wiki-close" type="button" class="icon-btn" aria-label="Close wiki">×</button>
+    </div>
+    <div class="wiki-controls">
+      <input id="wiki-search" type="search" placeholder="Search tools, shortcuts, recipes…" aria-label="Search wiki" />
+      <div id="wiki-tags" class="wiki-tags"></div>
+    </div>
+    <div id="wiki-list" class="wiki-list"></div>
+  </aside>
+
+  <!-- Left-side Interactive Tutorial card (read/do manually, Do Step, Prev+Undo, or Auto-Play) -->
+  <aside id="tutorial" class="wiki tutorial hidden" aria-label="Interactive Tutorials">
+    <div class="drawer-head">
+      <h2>Tutorials</h2>
+      <button id="btn-tut-close" type="button" class="icon-btn" aria-label="Close tutorials">×</button>
+    </div>
+    <div id="tut-picker" class="wiki-controls"></div>
+    <div id="tut-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- Active drawer (shown only when a menu action is selected) -->
+  <aside id="drawer" class="drawer hidden">
+    <div class="drawer-head">
+      <h2 id="drawer-title">Tool</h2>
+      <button id="btn-drawer-close" type="button" class="icon-btn" aria-label="Close">×</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- Brush quick badge (visible only in Brush context) -->
+  <div id="brush-bar" class="brush-bar hidden">
+    <span>Brush Radius</span>
+    <input id="brush-radius" type="range" min="0.12" max="1.6" step="0.02" value="0.5" />
+    <span id="brush-radius-val" class="mono">0.50</span>
+    <span class="muted">Alt+Wheel · click vertex to anchor</span>
+  </div>
+
+  <!-- Cursor-anchored one-button radial context menu -->
+  <div id="radial" class="radial hidden" role="menu"></div>
+
+  <!-- Bottom status strip -->
+  <footer class="hud">
+    <span id="hud-stats" class="mono">Verts: 0 · Tris: 0 · Parts: 1</span>
+    <span id="hud-status" class="muted">Drag empty / RMB-drag orbit · Wheel zoom · Space / RMB click for Menu</span>
+  </footer>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

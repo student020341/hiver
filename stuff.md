@@ -1,17 +1,28 @@
 # hiver Roadmap (Working Draft)
 
+> Broad lore, unrefined brainstorms, and faction identity notes now live under [`ideas/`](./ideas/):
+> - [ideas/factions.md](./ideas/factions.md) — Terrophage, Humans, and Monolith ("One and Many")
+> - [ideas/polyp-v2.md](./ideas/polyp-v2.md) — Simplified mutation-driven editor redesign
+> - [ideas/balance-sims.md](./ideas/balance-sims.md) — Headless combat & propagation balance simulations
+
+## Current Priority Order (Post-Demo `v0.2.1`)
+1. **Polyp v2 — Simplified Mutation Modeler (`tools/polyp-v2/`):** Unified Transform (`G`/`R`/`S` over `Model` / `Part` / `Vertex` / `Brush` context), expanded primitives (`Box`, `Cylinder`, `Cone`, `Sphere`, `Spire`, `Diamond`), Subdivide, Math Surface Disturb (noise, spikes, ripple, bulge), Cube→Cylinder roundness, Twist/Spiral, Sphere Soft-Grab Brush, Decimate, `+Z` nose arrow, and one-button radial menu.
+2. **Greybox Tutorial Faction + Shared Core:** Author simple color-coded shapes (enemy = tinted) to finish shared controls, ECS tuning, map transitions, tip-count rework, hauling, and basic RimWorld zoning before diverging factions.
+3. **Asymmetric Faction Rollout & Bigger Encounters:** Build out **Terrophage** (plague/creep/meat), **Humans** (Factorio-style industry/fortifications/metals), and **Monolith** (liquid-metal mass/split/recombine) — plus multi-minute missions.
+4. **Headless Balance Sims:** Fast-forward Node simulations on pure `core/` comparing faction matchups, upgrades, and propagation speeds.
+
 ## Vision & Core Pillars
-- **Genre Blend:** Zerg-inspired colony RTS + extraction loadout risk + RimWorld-style zone directives + incremental roguelite tech tree + Mindustry-style logistics.
+- **Genre Blend:** Colony RTS (distinct original factions: **Terrophage**, **Humans**, **Monolith**) + extraction loadout risk + RimWorld-style zone directives + incremental roguelite tech tree + Mindustry-style logistics.
 - **Soft-Lock Floor:** Always able to spawn at least 1 basic Drone for free, so total wipes never dead-end a save.
 - **Physicalized Logistics:**
   - Resources live inside the Hive that collected them (shared automatically across Hives connected by the same creep network).
   - Field Hives can uproot and move slowly (cannot revert to a Drone once holding crystals) and extract with whatever they carry.
   - Overlord haulers lack combat ability, cross any terrain, and ferry bulk resources between disconnected Hives.
-- **Faction Salvage:** Conquered enemies leave faction-specific materials harvested by Drones for upgrades (long-term multi-faction potential: Zerg-like, Human-like, Robot-like).
+- **Faction Salvage:** Conquered enemies leave faction-specific materials harvested for upgrades — **Terrophage** (meat), **Humans** (wider variety of metals), **Monolith** (converts materials into **smart mass**). See [ideas/factions.md](./ideas/factions.md).
 - **Faction-Specific Building Transport:**
-  - *Zerg-like:* Living buildings uproot and crawl slowly (cannot revert to a Drone once holding crystals).
-  - *Human-like:* Dedicated transport vehicles load and haul structures instead of flying buildings directly.
-  - *Robot/Protoss-like (TBD):* Drones digitize buildings to carry their contents, or factories transform into mobile robot forms.
+  - *Terrophage:* Living buildings uproot and crawl slowly (cannot revert to a Drone once holding crystals).
+  - *Humans:* Dedicated transport vehicles load and haul structures instead of flying buildings directly.
+  - *Monolith:* Liquid metal mass splits/recombines across bodies; Hub acts as smart mass / data warehouse.
 - **Selection & Orders Design Note:** Start with direct unit/Field Hive selection (mobile units beat buildings on normal drag-select; explicit modifier/button grabs moving Hives for extraction). Revisit RimWorld-style non-selectable buildings driven purely by global bills/zones for future stationary structures.
 - **Future Logistics Ideas (TBD):**
   - *Hive-to-Hive mineral ferrying / eject:* Allow Drones to pull minerals out of one Hive (or pick up ejected piles) to carry to another when Overlords aren't available.
