@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>hangar — model staging &amp; pose</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="error" class="error hidden"></div>
+
+  <!-- Top-left minimal transform + floor bar -->
+  <header class="bar bar-left">
+    <span class="brand">hangar</span>
+    <div class="seg" id="tool-buttons" title="Transform tool (G / R / S)">
+      <button type="button" data-tool="move" class="active">Move <kbd>G</kbd></button>
+      <button type="button" data-tool="rotate">Rot <kbd>R</kbd></button>
+      <button type="button" data-tool="scale">Scale <kbd>S</kbd></button>
+    </div>
+    <div class="seg" id="floor-buttons" title="Floor style">
+      <button type="button" data-floor="grid" class="active">Grid</button>
+      <button type="button" data-floor="hex">Hex</button>
+      <button type="button" data-floor="off">Off</button>
+    </div>
+  </header>
+
+  <!-- Top-right quick bar -->
+  <header class="bar bar-right">
+    <button id="btn-import" type="button" title="Import JSON model from disk">Import JSON</button>
+    <button id="btn-refresh-lib" type="button" title="Reload models from polyp_db (read-only)">Refresh Library</button>
+    <button id="btn-cam-reset" type="button">Reset View</button>
+  </header>
+
+  <button id="clean-pill" type="button" class="clean-pill hidden">Clean preview — press Shift+H or click</button>
+
+  <!-- Left panel: read-only polyp_db library + placed scene instances -->
+  <aside class="panel panel-left">
+    <div class="panel-head"><span>Library (read-only)</span></div>
+    <div id="lib-list" class="list"></div>
+    <div class="panel-head"><span>Scene</span><span id="scene-count" class="mono muted">0</span></div>
+    <div id="scene-list" class="list"></div>
+  </aside>
+
+  <!-- Right panel: selected instance inspector & per-instance animation -->
+  <aside id="inspector" class="panel panel-right hidden">
+    <div class="panel-head">
+      <span id="insp-name">Instance</span>
+      <div class="mini-actions">
+        <button id="btn-dup" type="button" class="mini" title="Duplicate (Ctrl+D)">Dup</button>
+        <button id="btn-del" type="button" class="mini danger" title="Delete (Del)">Del</button>
+      </div>
+    </div>
+    <div class="insp-body">
+      <div class="sub-label">Transform</div>
+      <div class="xyz-row">
+        <label>X <input id="in-x" type="number" step="0.1" /></label>
+        <label>Y <input id="in-y" type="number" step="0.1" /></label>
+        <label>Z <input id="in-z" type="number" step="0.1" /></label>
+      </div>
+      <div id="insp-sliders"></div>
+
+      <div class="sub-label">Animation (this instance)</div>
+      <label class="check-row"><input id="chk-anim" type="checkbox" checked /> Animate</label>
+      <div id="insp-motion"></div>
+    </div>
+  </aside>
+
+  <footer class="hud">
+    <span id="hud-status" class="muted">Click a model in Library to drop it into the Hangar · Drag empty / RMB-drag orbit · Shift+H clean view</span>
+  </footer>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

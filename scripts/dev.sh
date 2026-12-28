@@ -73,15 +73,17 @@ while true; do
   echo "  2) sandbox  (${BASE}/sandbox/)"
   echo "  3) polyp    (${BASE}/tools/polyp/)"
   echo "  4) polyp-v2 (${BASE}/tools/polyp-v2/)"
+  echo "  5) hangar   (${BASE}/tools/hangar/)"
   echo "  q) quit"
-  read -r -p "Open [1-4, q]: " choice || break
+  read -r -p "Open [1-5, q]: " choice || break
 
   case "$choice" in
     1) open_browser "${BASE}/game/"; last_msg="Opened game  (${BASE}/game/)" ;;
     2) open_browser "${BASE}/sandbox/"; last_msg="Opened sandbox  (${BASE}/sandbox/)" ;;
     3) open_browser "${BASE}/tools/polyp/"; last_msg="Opened polyp  (${BASE}/tools/polyp/)" ;;
     4) open_browser "${BASE}/tools/polyp-v2/"; last_msg="Opened polyp-v2  (${BASE}/tools/polyp-v2/)" ;;
+    5) open_browser "${BASE}/tools/hangar/"; last_msg="Opened hangar  (${BASE}/tools/hangar/)" ;;
     q|Q) break ;;
-    *) last_msg="Enter 1, 2, 3, 4, or q." ;;
+    *) last_msg="Enter 1-5 or q." ;;
   esac
 done

@@ -54,7 +54,9 @@ import {
   getGizmoSize,
   buildGizmoLines,
   pickGizmoAxis,
+  isPlaneKey,
   projectRayToAxis,
+  projectRayToPlane,
   projectRayToRingAngle,
   wrapAngleDelta,
 } from './gizmo.js';
@@ -2444,7 +2446,9 @@ async function init() {
         const basis = getCameraBasis(cam);
 
         if (gizmoSpec.mode === 'move') {
-          const startCoord = projectRayToAxis(ray, gizmoSpec.origin, hitAxis, basis.zAxis);
+          const startCoord = isPlaneKey(hitAxis)
+            ? projectRayToPlane(ray, gizmoSpec.origin, hitAxis)
+            : projectRayToAxis(ray, gizmoSpec.origin, hitAxis, basis.zAxis);
           if (startCoord !== null) {
             pushUndo();
             dragMode = 'gizmo-move';
@@ -2656,14 +2660,25 @@ async function init() {
       if (!invVP) return;
       const ray = unprojectRay(p.x, p.y, p.w, p.h, invVP);
       const basis = getCameraBasis(cam);
-      const curCoord = projectRayToAxis(ray, gizmoStartOrigin, gizmoAxis, basis.zAxis);
-      if (curCoord === null) return;
-
       const snap = Number(el.snapStep.value);
-      const rawDelta = curCoord - gizmoStartValue;
-      const deltaScalar = snap > 0 ? snapValue(rawDelta, snap) : Math.round(rawDelta * 1000) / 1000;
-      const axisVec = AXIS_VECS[gizmoAxis];
-      const delta = [axisVec[0] * deltaScalar, axisVec[1] * deltaScalar, axisVec[2] * deltaScalar];
+      let delta;
+      if (isPlaneKey(gizmoAxis)) {
+        const curP = projectRayToPlane(ray, gizmoStartOrigin, gizmoAxis);
+        if (!curP) return;
+        const fmt = (v) => (snap > 0 ? snapValue(v, snap) : Math.round(v * 1000) / 1000);
+        delta = [
+          fmt(curP[0] - gizmoStartValue[0]),
+          fmt(curP[1] - gizmoStartValue[1]),
+          fmt(curP[2] - gizmoStartValue[2]),
+        ];
+      } else {
+        const curCoord = projectRayToAxis(ray, gizmoStartOrigin, gizmoAxis, basis.zAxis);
+        if (curCoord === null) return;
+        const rawDelta = curCoord - gizmoStartValue;
+        const deltaScalar = snap > 0 ? snapValue(rawDelta, snap) : Math.round(rawDelta * 1000) / 1000;
+        const axisVec = AXIS_VECS[gizmoAxis];
+        delta = [axisVec[0] * deltaScalar, axisVec[1] * deltaScalar, axisVec[2] * deltaScalar];
+      }
 
       model = cloneModel(gizmoStartModel);
       if (activeTool === 'vertex') {

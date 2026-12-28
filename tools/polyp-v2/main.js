@@ -38,8 +38,12 @@ import {
   AXIS_VECS,
   getGizmoSize,
   buildGizmoLines,
+  buildScaleGizmoLines,
   pickGizmoAxis,
+  pickScaleGizmoAxis,
+  isPlaneKey,
   projectRayToAxis,
+  projectRayToPlane,
   projectRayToRingAngle,
   wrapAngleDelta,
 } from '../polyp/gizmo.js';
@@ -111,39 +115,6 @@ const MENU_GROUPS = [
     ],
   },
 ];
-
-// Build distinct cube-tip Scale gizmo handles so Scale (S) visually separates from Move (G).
-function buildScaleGizmoLines(origin, size, activeAxis = null) {
-  const out = [];
-  const push = (a, b, col) => {
-    out.push(a[0], a[1], a[2], col[0], col[1], col[2], col[3]);
-    out.push(b[0], b[1], b[2], col[0], col[1], col[2], col[3]);
-  };
-  const colors = {
-    x: [1.0, 0.32, 0.32, 1.0],
-    y: [0.32, 0.96, 0.45, 1.0],
-    z: [0.34, 0.68, 1.0, 1.0],
-  };
-  const hover = [1.0, 0.94, 0.32, 1.0];
-  const r = size * 0.085;
-  for (const axis of ['x', 'y', 'z']) {
-    const dir = AXIS_VECS[axis];
-    const col = axis === activeAxis ? hover : colors[axis];
-    const tip = [origin[0] + dir[0] * size, origin[1] + dir[1] * size, origin[2] + dir[2] * size];
-    push(origin, tip, col);
-    // Small wireframe cube centered at axis tip.
-    const corners = [
-      [tip[0] - r, tip[1] - r, tip[2] - r], [tip[0] + r, tip[1] - r, tip[2] - r],
-      [tip[0] + r, tip[1] + r, tip[2] - r], [tip[0] - r, tip[1] + r, tip[2] - r],
-      [tip[0] - r, tip[1] - r, tip[2] + r], [tip[0] + r, tip[1] - r, tip[2] + r],
-      [tip[0] + r, tip[1] + r, tip[2] + r], [tip[0] - r, tip[1] + r, tip[2] + r],
-    ];
-    for (const [a, b] of [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]) {
-      push(corners[a], corners[b], col);
-    }
-  }
-  return new Float32Array(out);
-}
 
 // Find the triangle across X=0 whose centroid best matches triIdx's mirrored centroid.
 function findMirrorTriangle(model, triIdx, eps = 0.04) {
@@ -1442,23 +1413,29 @@ async function boot() {
       const origin = getGizmoOrigin();
       const gSize = getGizmoSize(cam.dist);
       const gMode = toolMode === 'rotate' ? 'rotate' : 'move';
-      const axis = pickGizmoAxis(gMode, origin, gSize, px, py, latestViewProj, rect.width, rect.height, 14);
+      const axis = toolMode === 'scale'
+        ? pickScaleGizmoAxis(origin, gSize, px, py, latestViewProj, rect.width, rect.height, 14)
+        : pickGizmoAxis(gMode, origin, gSize, px, py, latestViewProj, rect.width, rect.height, 14);
       if (axis) {
         cancelMutationPreview(false);
         pushUndo();
         const ray = unprojectRay(px, py, rect.width, rect.height, latestInvViewProj);
         const basis = getCameraBasis(cam);
-        const startT = gMode === 'rotate'
-          ? projectRayToRingAngle(ray, origin, axis)
-          : projectRayToAxis(ray, origin, axis, basis.zAxis);
+        const startT = axis === 'all'
+          ? px
+          : gMode === 'rotate'
+            ? projectRayToRingAngle(ray, origin, axis)
+            : isPlaneKey(axis)
+              ? projectRayToPlane(ray, origin, axis)
+              : projectRayToAxis(ray, origin, axis, basis.zAxis);
         dragGizmo = {
           axis,
           origin: [...origin],
-          startT: startT ?? 0,
+          startT: isPlaneKey(axis) ? (startT || [0, 0, 0]) : (startT ?? 0),
           baseVerts: model.vertices.map((v) => [...v]),
           basePivots: model.parts.map((p) => [...p.pivot]),
           weights: contextMode === 'brush' ? computeSoftWeights(model, brushCenter, brushRadius, activePartId) : null,
-          prevAngle: startT ?? 0,
+          prevAngle: (isPlaneKey(axis) || axis === 'all') ? 0 : (startT ?? 0),
         };
         canvas.setPointerCapture(e.pointerId);
         return;
@@ -1551,11 +1528,24 @@ async function boot() {
         return;
       }
 
-      const curT = projectRayToAxis(ray, dragGizmo.origin, dragGizmo.axis, basis.zAxis);
-      if (curT === null) return;
-      const dist = curT - dragGizmo.startT;
-      const delta = [0, 0, 0];
-      delta[ai] = dist;
+      let delta = [0, 0, 0];
+      let dist = 0;
+      if (toolMode === 'scale' && dragGizmo.axis === 'all') {
+        dist = (px - dragGizmo.startT) * 0.008;
+      } else if (toolMode === 'move' && isPlaneKey(dragGizmo.axis)) {
+        const curP = projectRayToPlane(ray, dragGizmo.origin, dragGizmo.axis);
+        if (!curP) return;
+        delta = [
+          curP[0] - dragGizmo.startT[0],
+          curP[1] - dragGizmo.startT[1],
+          curP[2] - dragGizmo.startT[2],
+        ];
+      } else {
+        const curT = projectRayToAxis(ray, dragGizmo.origin, dragGizmo.axis, basis.zAxis);
+        if (curT === null) return;
+        dist = curT - dragGizmo.startT;
+        delta[ai] = dist;
+      }
 
       // Restore base snapshot before applying incremental transform (zero drift).
       for (let i = 0; i < model.vertices.length; i++) {
@@ -1602,13 +1592,20 @@ async function boot() {
         }
       } else if (toolMode === 'scale') {
         const factor = Math.max(0.15, 1 + dist);
+        const scaleAxis = dragGizmo.axis === 'all' ? 'all' : dragGizmo.axis;
         if (contextMode === 'model') {
-          for (const v of model.vertices) { v[ai] *= factor; }
-          for (const p of model.parts) { p.pivot[ai] *= factor; }
+          for (const v of model.vertices) {
+            if (scaleAxis === 'all') { v[0] *= factor; v[1] *= factor; v[2] *= factor; }
+            else v[ai] *= factor;
+          }
+          for (const p of model.parts) {
+            if (scaleAxis === 'all') { p.pivot[0] *= factor; p.pivot[1] *= factor; p.pivot[2] *= factor; }
+            else p.pivot[ai] *= factor;
+          }
         } else if (contextMode === 'part') {
-          scalePartAxis(model, activePartId, factor, dragGizmo.axis);
+          scalePartAxis(model, activePartId, factor, scaleAxis);
         } else if (contextMode === 'vertex') {
-          scaleVertices(model, Array.from(selectedVerts), factor, dragGizmo.axis);
+          scaleVertices(model, Array.from(selectedVerts), factor, scaleAxis);
         } else if (contextMode === 'brush' && dragGizmo.weights) {
           applySoftScale(model, dragGizmo.baseVerts, dragGizmo.weights, dragGizmo.origin, factor);
         }
