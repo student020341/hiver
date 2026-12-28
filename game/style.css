@@ -107,6 +107,14 @@ html, body {
 
 .title-btn:hover { border-color: var(--accent); }
 
+.title-version {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  opacity: 0.72;
+}
+
 .title-error {
   max-width: 320px;
   margin: 8px 0 0;
