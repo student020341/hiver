@@ -42,7 +42,7 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 14px;
     }
     a.card {
@@ -100,10 +100,15 @@
         <span class="card-desc">Isolated test fixtures for steering, scale/packing, combat, and the Hub loop.</span>
         <span class="card-path">./sandbox/</span>
       </a>
-      <a class="card" href="./tools/polyp/">
-        <span class="card-title">Polyp Modeler</span>
-        <span class="card-desc">Browser-based low-poly WebGPU asset editor, animation preview, and clip recorder.</span>
-        <span class="card-path">./tools/polyp/</span>
+      <a class="card" href="./tools/polyp-v2/">
+        <span class="card-title">Polyp v2</span>
+        <span class="card-desc">Simplified low-poly mutation modeler with unified transforms, soft-grab brush, Wiki, and interactive tutorials.</span>
+        <span class="card-path">./tools/polyp-v2/</span>
+      </a>
+      <a class="card" href="./tools/hangar/">
+        <span class="card-title">Hangar</span>
+        <span class="card-desc">Stage, scale, pose, keyframe-animate, and record clips with models saved in polyp_db.</span>
+        <span class="card-path">./tools/hangar/</span>
       </a>
     </div>
     <p class="note">Requires WebGPU (enabled by default in Chrome, Edge, and Brave on Windows/macOS; on Linux Chromium/Brave, enable Vulkan and Unsafe WebGPU flags).</p>

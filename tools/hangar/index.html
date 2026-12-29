@@ -30,9 +30,66 @@
     <button id="btn-import" type="button" title="Import JSON model from disk">Import JSON</button>
     <button id="btn-refresh-lib" type="button" title="Reload models from polyp_db (read-only)">Refresh Library</button>
     <button id="btn-cam-reset" type="button">Reset View</button>
+    <button id="btn-rec-open" type="button" title="Open Video Recorder">Record</button>
   </header>
 
   <button id="clean-pill" type="button" class="clean-pill hidden">Clean preview — press Shift+H or click</button>
+  <button id="rec-live-pill" type="button" class="rec-live-pill hidden">● REC · Stop</button>
+
+  <!-- Floating video recorder drawer (reuses tools/polyp/capture.js) -->
+  <aside id="rec-drawer" class="rec-drawer hidden">
+    <div class="panel-head">
+      <span>Record Clip</span>
+      <button id="btn-rec-close" type="button" class="icon-btn" aria-label="Close">×</button>
+    </div>
+    <div class="rec-body">
+      <div class="field-row">
+        <span>Format</span>
+        <select id="rec-format">
+          <option value="auto" selected>Auto (WebM/MP4)</option>
+          <option value="webm">WebM (VP9)</option>
+          <option value="mp4">MP4 (H.264)</option>
+        </select>
+      </div>
+      <div class="field-row">
+        <span>Mode</span>
+        <select id="rec-mode">
+          <option value="timeline" selected>Timeline Clip</option>
+          <option value="live">Live Free</option>
+          <option value="turntable">Turntable 360°</option>
+        </select>
+      </div>
+      <div class="field-row">
+        <span>FPS</span>
+        <select id="rec-fps">
+          <option value="30">30 FPS</option>
+          <option value="60" selected>60 FPS</option>
+        </select>
+      </div>
+      <div class="row-between">
+        <label class="check-row"><input id="chk-rec-crop" type="checkbox" /> Crop region</label>
+        <button id="btn-rec-crop-reset" type="button" class="mini">Center</button>
+      </div>
+      <button id="btn-rec-toggle" type="button" class="rec-btn">● Start Recording</button>
+      <div id="rec-preview-box" class="rec-preview hidden">
+        <video id="rec-video" controls muted playsinline></video>
+        <div class="trim-row">
+          <span>In</span>
+          <input id="rec-in" type="range" min="0" max="1" step="0.02" value="0" />
+          <span id="rec-in-val" class="mono">0.0s</span>
+        </div>
+        <div class="trim-row">
+          <span>Out</span>
+          <input id="rec-out" type="range" min="0" max="1" step="0.02" value="1" />
+          <span id="rec-out-val" class="mono">0.0s</span>
+        </div>
+        <div class="grid-2">
+          <button id="btn-rec-full" type="button">Save Full</button>
+          <button id="btn-rec-trim" type="button" class="primary">Save Trim</button>
+        </div>
+      </div>
+    </div>
+  </aside>
 
   <!-- Left panel: read-only polyp_db library + placed scene instances -->
   <aside class="panel panel-left">
@@ -66,8 +123,33 @@
     </div>
   </aside>
 
+  <!-- Bottom keyframe timeline bar (hides under Shift+H) -->
+  <section id="timeline" class="timeline">
+    <div class="tl-controls">
+      <button id="tl-rewind" type="button" class="mini" title="Jump to 0s">⟲</button>
+      <button id="tl-play" type="button" class="mini primary" title="Play / Pause Timeline (Space)">▶</button>
+      <label class="check-row"><input id="tl-loop" type="checkbox" checked /> Loop</label>
+      <span id="tl-time" class="mono">0.00 / 6.00s</span>
+      <select id="tl-dur" title="Clip duration">
+        <option value="4">4s</option>
+        <option value="6" selected>6s</option>
+        <option value="10">10s</option>
+        <option value="15">15s</option>
+      </select>
+      <span class="tl-spacer"></span>
+      <button id="tl-autokey" type="button" class="mini toggle-btn active" title="Auto-record keyframes when editing properties">Auto-Key</button>
+      <button id="tl-add-key" type="button" class="mini" title="Key selected instance at playhead">+ Key</button>
+      <button id="tl-add-cam" type="button" class="mini" title="Key camera at playhead">+ Cam</button>
+      <button id="tl-del-key" type="button" class="mini danger" title="Delete key at playhead">Del Key</button>
+    </div>
+    <div class="tl-track">
+      <input id="tl-scrub" type="range" min="0" max="6" step="0.01" value="0" aria-label="Timeline playhead" />
+      <div id="tl-markers" class="tl-markers"></div>
+    </div>
+  </section>
+
   <footer class="hud">
-    <span id="hud-status" class="muted">Click a model in Library to drop it into the Hangar · Drag empty / RMB-drag orbit · Shift+H clean view</span>
+    <span id="hud-status" class="muted">Drop from Library · Drag gizmos · RMB+WASD/QE fly · Space play timeline · Shift+H clean view</span>
   </footer>
 
   <script type="module" src="./main.js"></script>

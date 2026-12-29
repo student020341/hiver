@@ -24,8 +24,20 @@ import {
   wrapAngleDelta,
 } from '../polyp/gizmo.js';
 import { openModelFile } from '../polyp/storage.js';
+import { CaptureController, ensureFiniteDuration } from '../polyp/capture.js';
 import { appendCircleLines } from '../../core/renderer.js';
 import { createHangarRenderer } from './renderer.js';
+import {
+  createTimeline,
+  setKeyframe,
+  removeKeyframe,
+  deleteTrack,
+  sampleTrack,
+  snapshotInstance,
+  applyInstanceSnapshot,
+  snapshotCamera,
+  applyCameraSnapshot,
+} from './timeline.js';
 
 // Compute a gentle XZ ground radius estimate for selecting an instance by click.
 function estimateRadius(model) {
@@ -62,6 +74,36 @@ async function boot() {
   const btnImport = document.getElementById('btn-import');
   const btnRefreshLib = document.getElementById('btn-refresh-lib');
   const btnCamReset = document.getElementById('btn-cam-reset');
+  const btnRecOpen = document.getElementById('btn-rec-open');
+  const recDrawer = document.getElementById('rec-drawer');
+  const btnRecClose = document.getElementById('btn-rec-close');
+  const recFormat = document.getElementById('rec-format');
+  const recMode = document.getElementById('rec-mode');
+  const recFps = document.getElementById('rec-fps');
+  const chkRecCrop = document.getElementById('chk-rec-crop');
+  const btnRecCropReset = document.getElementById('btn-rec-crop-reset');
+  const btnRecToggle = document.getElementById('btn-rec-toggle');
+  const recLivePill = document.getElementById('rec-live-pill');
+  const recPreviewBox = document.getElementById('rec-preview-box');
+  const recVideo = document.getElementById('rec-video');
+  const recIn = document.getElementById('rec-in');
+  const recOut = document.getElementById('rec-out');
+  const recInVal = document.getElementById('rec-in-val');
+  const recOutVal = document.getElementById('rec-out-val');
+  const btnRecFull = document.getElementById('btn-rec-full');
+  const btnRecTrim = document.getElementById('btn-rec-trim');
+  const tlEl = document.getElementById('timeline');
+  const tlRewind = document.getElementById('tl-rewind');
+  const tlPlay = document.getElementById('tl-play');
+  const tlLoop = document.getElementById('tl-loop');
+  const tlTime = document.getElementById('tl-time');
+  const tlDur = document.getElementById('tl-dur');
+  const tlAutokey = document.getElementById('tl-autokey');
+  const tlAddKey = document.getElementById('tl-add-key');
+  const tlAddCam = document.getElementById('tl-add-cam');
+  const tlDelKey = document.getElementById('tl-del-key');
+  const tlScrub = document.getElementById('tl-scrub');
+  const tlMarkers = document.getElementById('tl-markers');
   const cleanPill = document.getElementById('clean-pill');
   const hudStatus = document.getElementById('hud-status');
   const toolButtons = document.getElementById('tool-buttons');
@@ -90,6 +132,9 @@ async function boot() {
   let toolMode = 'move'; // 'move' | 'rotate' | 'scale'
   let floorMode = 'grid'; // 'grid' | 'hex' | 'off'
   let cleanShot = false;
+  const tl = createTimeline(6);
+  let autoKey = true;
+  let timelineRecTimer = 0;
 
   const cam = {
     target: [0, 0.4, 0],
@@ -165,14 +210,195 @@ async function boot() {
     setStatus(`Duplicated "${copy.label}" -> #${copy.id}.`);
   }
 
+  function keyInstanceIfAuto(it) {
+    if (!autoKey || !it) return;
+    setKeyframe(tl, it.id, tl.time, snapshotInstance(it));
+    renderTimelineMarkers();
+  }
+
+  function applyTimelineAt(t) {
+    for (const it of instances) {
+      const snap = sampleTrack(tl, it.id, t);
+      if (snap) applyInstanceSnapshot(it, snap);
+    }
+    if (!rmbHeld && !orbiting) {
+      const camSnap = sampleTrack(tl, 'camera', t);
+      if (camSnap) applyCameraSnapshot(cam, camSnap);
+    }
+    syncTransformInputs();
+  }
+
+  function renderTimelineMarkers() {
+    tlMarkers.innerHTML = '';
+    const dur = Math.max(0.01, tl.duration);
+    const drawTrack = (key, cls) => {
+      const list = tl.tracks.get(key) || [];
+      for (const kf of list) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = `tl-dot ${cls}`;
+        dot.style.left = `${(kf.t / dur) * 100}%`;
+        dot.title = `${cls === 'cam' ? 'Camera' : 'Key'} @ ${kf.t.toFixed(2)}s`;
+        dot.onclick = (e) => {
+          e.stopPropagation();
+          tl.playing = false;
+          tl.time = kf.t;
+          applyTimelineAt(tl.time);
+          syncTimelineUI();
+          renderInspector();
+        };
+        tlMarkers.appendChild(dot);
+      }
+    };
+    drawTrack('camera', 'cam');
+    if (selectedId >= 0) drawTrack(selectedId, 'inst');
+  }
+
+  function syncTimelineUI() {
+    tlPlay.textContent = tl.playing ? '❚❚' : '▶';
+    tlTime.textContent = `${tl.time.toFixed(2)} / ${tl.duration.toFixed(2)}s`;
+    tlScrub.max = String(tl.duration);
+    if (document.activeElement !== tlScrub) tlScrub.value = String(tl.time);
+    tlAutokey.classList.toggle('active', autoKey);
+  }
+
+  tlRewind.onclick = () => {
+    tl.playing = false;
+    tl.time = 0;
+    applyTimelineAt(0);
+    syncTimelineUI();
+    renderInspector();
+  };
+  tlPlay.onclick = () => {
+    tl.playing = !tl.playing;
+    if (tl.playing && tl.time >= tl.duration - 0.01) tl.time = 0;
+    syncTimelineUI();
+  };
+  tlLoop.onchange = () => { tl.loop = tlLoop.checked; };
+  tlDur.onchange = () => {
+    tl.duration = Number(tlDur.value) || 6;
+    if (tl.time > tl.duration) tl.time = tl.duration;
+    syncTimelineUI();
+    renderTimelineMarkers();
+  };
+  tlAutokey.onclick = () => {
+    autoKey = !autoKey;
+    syncTimelineUI();
+    setStatus(`Auto-Key: ${autoKey ? 'On' : 'Off'}.`);
+  };
+  tlAddKey.onclick = () => {
+    const it = getSelected();
+    if (!it) { setStatus('Select an instance first.'); return; }
+    setKeyframe(tl, it.id, tl.time, snapshotInstance(it));
+    renderTimelineMarkers();
+    setStatus(`Keyed "${it.label}" @ ${tl.time.toFixed(2)}s.`);
+  };
+  tlAddCam.onclick = () => {
+    setKeyframe(tl, 'camera', tl.time, snapshotCamera(cam));
+    renderTimelineMarkers();
+    setStatus(`Keyed camera @ ${tl.time.toFixed(2)}s.`);
+  };
+  tlDelKey.onclick = () => {
+    const it = getSelected();
+    const removedInst = it ? removeKeyframe(tl, it.id, tl.time) : false;
+    const removedCam = !removedInst ? removeKeyframe(tl, 'camera', tl.time) : false;
+    renderTimelineMarkers();
+    setStatus(removedInst || removedCam ? `Deleted key @ ${tl.time.toFixed(2)}s.` : 'No key at playhead.');
+  };
+  tlScrub.oninput = () => {
+    tl.playing = false;
+    tl.time = Number(tlScrub.value);
+    applyTimelineAt(tl.time);
+    syncTimelineUI();
+    renderInspector();
+  };
+
+  // ---- Reusable video recorder (tools/polyp/capture.js) ----
+  let turntableBaseYaw = 0;
+  const capture = new CaptureController({
+    onStatus: setStatus,
+    onAfterRecord: () => {
+      clearTimeout(timelineRecTimer);
+      chkRecCrop.checked = false;
+      capture.crop.setVisible(false);
+      recDrawer.classList.remove('hidden');
+      recLivePill.classList.add('hidden');
+      setCleanShot(false);
+    },
+    onTurntableStart: () => { turntableBaseYaw = cam.yaw; },
+    onTurntableStep: (p) => { cam.yaw = turntableBaseYaw + p * Math.PI * 2; },
+    onTurntableEnd: () => { cam.yaw = turntableBaseYaw; },
+  });
+
+  capture.onChange(async (ctrl) => {
+    btnRecToggle.textContent = ctrl.isRecording ? '■ Stop Recording' : '● Start Recording';
+    btnRecToggle.classList.toggle('active', ctrl.isRecording);
+    recLivePill.classList.toggle('hidden', !ctrl.isRecording);
+    if (ctrl.recordedUrl && !ctrl.isRecording) {
+      recPreviewBox.classList.remove('hidden');
+      recVideo.src = ctrl.recordedUrl;
+      const dur = await ensureFiniteDuration(recVideo);
+      const maxD = Math.max(0.2, dur);
+      recIn.max = String(maxD);
+      recOut.max = String(maxD);
+      recIn.value = '0';
+      recOut.value = String(maxD);
+      recInVal.textContent = '0.0s';
+      recOutVal.textContent = `${maxD.toFixed(1)}s`;
+    }
+  });
+
+  recIn.oninput = () => { recInVal.textContent = `${Number(recIn.value).toFixed(1)}s`; recVideo.currentTime = Number(recIn.value); };
+  recOut.oninput = () => { recOutVal.textContent = `${Number(recOut.value).toFixed(1)}s`; recVideo.currentTime = Number(recOut.value); };
+  btnRecOpen.onclick = () => recDrawer.classList.toggle('hidden');
+  btnRecClose.onclick = () => recDrawer.classList.add('hidden');
+  chkRecCrop.onchange = () => capture.crop.setVisible(chkRecCrop.checked);
+  btnRecCropReset.onclick = () => { capture.crop.resetCentered(); };
+  btnRecFull.onclick = () => capture.saveFull('hangar-clip');
+  btnRecTrim.onclick = () => capture.exportTrim(Number(recIn.value), Number(recOut.value), 'hangar-clip', Number(recFps.value));
+  recLivePill.onclick = () => capture.stop();
+  btnRecToggle.onclick = async () => {
+    if (capture.isRecording) {
+      capture.stop();
+      return;
+    }
+    const mode = recMode.value;
+    if (mode === 'timeline') {
+      // Hold at 0s until the user approves the browser tab-share prompt.
+      tl.playing = false;
+      tl.time = 0;
+      applyTimelineAt(0);
+      syncTimelineUI();
+    }
+    const ok = await capture.start({
+      format: recFormat.value,
+      fps: Number(recFps.value),
+      mode: mode === 'turntable' ? 'turntable' : 'live',
+      durationSec: tl.duration,
+      useCrop: chkRecCrop.checked,
+    });
+    if (ok && mode === 'timeline') {
+      tl.time = 0;
+      tl.playing = true;
+      applyTimelineAt(0);
+      syncTimelineUI();
+      clearTimeout(timelineRecTimer);
+      timelineRecTimer = setTimeout(() => {
+        if (capture.isRecording) capture.stop();
+      }, tl.duration * 1000 + 180);
+    }
+  };
+
   function deleteSelected() {
     const idx = instances.findIndex((it) => it.id === selectedId);
     if (idx < 0) return;
     const name = instances[idx].label;
+    deleteTrack(tl, instances[idx].id);
     instances.splice(idx, 1);
     selectedId = instances.length > 0 ? instances[Math.max(0, idx - 1)].id : -1;
     renderSceneList();
     renderInspector();
+    renderTimelineMarkers();
     setStatus(`Removed "${name}".`);
   }
 
@@ -253,6 +479,7 @@ async function boot() {
         selectedId = it.id;
         renderSceneList();
         renderInspector();
+        renderTimelineMarkers();
       };
       sceneListEl.appendChild(row);
     }
@@ -297,37 +524,44 @@ async function boot() {
     inspSlidersEl.innerHTML = '';
     addSlider(inspSlidersEl, 'Yaw°', -180, 180, 1, (it.angle * 180) / Math.PI, (deg) => {
       it.angle = (deg * Math.PI) / 180;
+      keyInstanceIfAuto(it);
     }, (v) => `${Math.round(v)}°`);
     addSlider(inspSlidersEl, 'Scale', 0.1, 3.0, 0.01, it.scale, (v) => {
       it.scale = v;
+      keyInstanceIfAuto(it);
       renderSceneList();
     });
 
     inspMotionEl.innerHTML = '';
     const m = it.motion;
-    addSlider(inspMotionEl, 'Crawl', 0, 2.0, 0.05, m.crawl, (v) => { m.crawl = v; });
-    addSlider(inspMotionEl, 'Attack', 0, 1.0, 0.02, m.attack, (v) => { m.attack = v; });
-    addSlider(inspMotionEl, 'Stagger', 0, 1.0, 0.02, m.staggerAmt, (v) => { m.staggerAmt = v; });
-    addSlider(inspMotionEl, 'Death Flat', 0, 0.92, 0.02, m.flatten, (v) => { m.flatten = v; });
-    addSlider(inspMotionEl, 'Phase', -6.28, 6.28, 0.05, m.phase, (v) => { m.phase = v; });
+    addSlider(inspMotionEl, 'Crawl', 0, 2.0, 0.05, m.crawl, (v) => { m.crawl = v; keyInstanceIfAuto(it); });
+    addSlider(inspMotionEl, 'Attack', 0, 1.0, 0.02, m.attack, (v) => { m.attack = v; keyInstanceIfAuto(it); });
+    addSlider(inspMotionEl, 'Stagger', 0, 1.0, 0.02, m.staggerAmt, (v) => { m.staggerAmt = v; keyInstanceIfAuto(it); });
+    addSlider(inspMotionEl, 'Death Flat', 0, 0.92, 0.02, m.flatten, (v) => { m.flatten = v; keyInstanceIfAuto(it); });
+    addSlider(inspMotionEl, 'Phase', -6.28, 6.28, 0.05, m.phase, (v) => { m.phase = v; keyInstanceIfAuto(it); });
     addSlider(inspMotionEl, 'Turret°', -180, 180, 1, (m.turretAngle * 180) / Math.PI, (deg) => {
       m.turretAngle = (deg * Math.PI) / 180;
+      keyInstanceIfAuto(it);
     }, (v) => `${Math.round(v)}°`);
-    addSlider(inspMotionEl, 'Idle Sway', 0, 0.25, 0.005, m.idleSway, (v) => { m.idleSway = v; }, (v) => v.toFixed(3));
-    addSlider(inspMotionEl, 'Idle Freq', 0.5, 14, 0.1, m.idleFreq, (v) => { m.idleFreq = v; }, (v) => v.toFixed(1));
+    addSlider(inspMotionEl, 'Idle Sway', 0, 0.25, 0.005, m.idleSway, (v) => { m.idleSway = v; keyInstanceIfAuto(it); }, (v) => v.toFixed(3));
+    addSlider(inspMotionEl, 'Idle Freq', 0.5, 14, 0.1, m.idleFreq, (v) => { m.idleFreq = v; keyInstanceIfAuto(it); }, (v) => v.toFixed(1));
   }
 
   for (const [axis, el] of [['x', inX], ['y', inY], ['z', inZ]]) {
     el.onchange = () => {
       const it = getSelected();
       const v = Number(el.value);
-      if (it && Number.isFinite(v)) it[axis] = v;
+      if (it && Number.isFinite(v)) {
+        it[axis] = v;
+        keyInstanceIfAuto(it);
+      }
     };
   }
   chkAnim.onchange = () => {
     const it = getSelected();
     if (!it) return;
     it.motion.animate = chkAnim.checked;
+    keyInstanceIfAuto(it);
     renderSceneList();
   };
   btnDup.onclick = duplicateSelected;
@@ -373,7 +607,7 @@ async function boot() {
 
   function setCleanShot(flag) {
     cleanShot = Boolean(flag);
-    document.querySelectorAll('.bar, .panel, .hud').forEach((n) => {
+    document.querySelectorAll('.bar, .panel, .hud, #timeline, #rec-drawer').forEach((n) => {
       n.style.visibility = cleanShot ? 'hidden' : '';
     });
     cleanPill.classList.toggle('hidden', !cleanShot);
@@ -448,6 +682,7 @@ async function boot() {
         selectedId = bestId;
         renderSceneList();
         renderInspector();
+        renderTimelineMarkers();
         return;
       }
 
@@ -541,8 +776,10 @@ async function boot() {
       try { canvas.releasePointerCapture(e.pointerId); } catch {}
     }
     if (dragGizmo) {
+      const moved = instances.find((x) => x.id === dragGizmo.id);
       dragGizmo = null;
       try { canvas.releasePointerCapture(e.pointerId); } catch {}
+      if (moved) keyInstanceIfAuto(moved);
     }
   });
 
@@ -560,6 +797,11 @@ async function boot() {
     if (e.shiftKey && e.code === 'KeyH') { e.preventDefault(); setCleanShot(!cleanShot); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyD') { e.preventDefault(); duplicateSelected(); return; }
     if (rmbHeld) return; // Let WASD + Q/E fly the camera cleanly while RMB is held.
+    if (e.code === 'Space') {
+      e.preventDefault();
+      tlPlay.click();
+      return;
+    }
     if (e.code === 'KeyG') setTool('move');
     else if (e.code === 'KeyR') setTool('rotate');
     else if (e.code === 'KeyS') setTool('scale');
@@ -567,6 +809,8 @@ async function boot() {
   });
 
   await loadLibraryReadOnly();
+  syncTimelineUI();
+  renderTimelineMarkers();
 
   const startMs = performance.now();
   let lastFrameMs = startMs;
@@ -574,6 +818,16 @@ async function boot() {
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
     const t = (nowMs - startMs) / 1000;
+
+    if (tl.playing) {
+      tl.time += dt;
+      if (tl.time >= tl.duration) {
+        if (tl.loop) tl.time %= tl.duration;
+        else { tl.time = tl.duration; tl.playing = false; }
+      }
+      applyTimelineAt(tl.time);
+      syncTimelineUI();
+    }
 
     // Traditional 3D free-cam: hold RMB, move along full 3D forward (-zAxis) with W/S, strafe A/D, world Y Q/E.
     if (rmbHeld) {
