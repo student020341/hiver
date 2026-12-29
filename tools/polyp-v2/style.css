@@ -113,6 +113,18 @@ button:disabled {
 .bar-left { left: 12px; }
 .bar-right { right: 12px; }
 
+.brand-link {
+  padding: 0 4px 0 6px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.brand-link:hover {
+  text-decoration: underline;
+}
+
 .bar input[type="text"] {
   width: 120px;
   padding: 5px 8px;
