@@ -2,7 +2,6 @@
 // Run with: node tests/combat-harvest.test.mjs
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { EntityKind, EntityFlag, createWorld, attachSparseSet, spawnEntity } from '../core/ecs.js';
 import { HEX_RADIUS, hexToWorld } from '../core/hex.js';
 import { validateMap } from '../core/map.js';
@@ -67,7 +66,40 @@ import {
   assert.equal(bagTotal(lBag), 10);
 
   // Verify extract payload counts Lingers, Drones, crystal, and meat on the pad.
-  const map = validateMap(JSON.parse(fs.readFileSync('sandbox/scenarios/missions/combat-intro.json', 'utf8'))).map;
+  // TODO: Decide where shared scenario fixtures should live once the game architecture settles.
+  const map = validateMap({
+    id: 'missions/combat-intro',
+    scene: 'combat-intro',
+    title: 'Combat Intro (Hunt)',
+    status: 'playable',
+    biome: 'grassy',
+    disk: { radius: 5, terrain: 'ground' },
+    overrides: [
+      { q: -4, r: 1, terrain: 'pad' },
+      { q: -4, r: 2, terrain: 'pad' },
+    ],
+    zones: [
+      {
+        id: 'extract',
+        kind: 'extract',
+        cells: [[-4, 1], [-4, 2]],
+      },
+    ],
+    entities: [
+      { kind: 'drone', q: -3, r: 1 },
+      { kind: 'linger', q: -2, r: 1 },
+      { kind: 'linger', q: -2, r: 2 },
+      { kind: 'linger', q: -3, r: 2 },
+      { kind: 'deer', q: 2, r: -2 },
+      { kind: 'deer', q: 3, r: 0 },
+      { kind: 'deer', q: 1, r: 2 },
+    ],
+    triggers: [],
+    economy: {
+      freeDroneFloor: 1,
+      startingMinerals: 0,
+    },
+  }).map;
   const [ex, ez] = hexToWorld(-4, 1, HEX_RADIUS);
   w.x[drone] = ex; w.z[drone] = ez;
   w.x[linger] = ex; w.z[linger] = ez;

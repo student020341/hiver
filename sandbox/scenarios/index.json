@@ -1,53 +1,11 @@
 {
   "scenarios": [
     {
-      "id": "hub/mvp",
-      "title": "Hub MVP",
-      "status": "playable",
-      "tier": "dev",
-      "description": "Central Hive, edge staging pad, free-1 Drone floor, spawn and launch preview."
-    },
-    {
-      "id": "loop/smoke",
-      "title": "Hub ↔ Mission 0 Loop",
-      "status": "playable",
-      "tier": "showcase",
-      "description": "In-memory full cycle: spawn free Drone at Hub, launch Mission 0, mine/morph, extract, and watch the creep-absorption return cutscene."
-    },
-    {
-      "id": "missions/combat-intro",
-      "title": "Combat Intro (Hunt)",
-      "status": "playable",
-      "tier": "showcase",
-      "description": "Zero crystals — command Lingers and a Drone to hunt passive Wild Deer, harvest meat carcasses with multi-resource bags, and extract."
-    },
-    {
-      "id": "missions/mission-0",
-      "title": "Mission 0",
-      "status": "playable",
-      "tier": "dev",
-      "description": "Small hex patch with 1 Drone, 1 Mineral Crystal, Field Hive morph, and Extract."
-    },
-    {
-      "id": "test/scale-check",
-      "title": "Scale & Packing Check",
-      "status": "playable",
-      "tier": "dev",
-      "description": "Two Hives at dist 2, 1-7 packed Crystals in a hex ring, corridor Drone fan-out, and live scale/gutter sliders."
-    },
-    {
       "id": "test/steering",
       "title": "Steering & Clearance Test",
       "status": "playable",
       "tier": "dev",
-      "description": "18 Drones funnel through a 2-Hive corridor while a wide moving Hive (Ultralisk stand-in) routes around the outside."
-    },
-    {
-      "id": "test/ui-unlocks",
-      "title": "UI & Unlock Presentation",
-      "status": "playable",
-      "tier": "dev",
-      "description": "Clear-glass Hive canvas testing the persistent edge nub, Tab/click Master Tray, closing-ring unlock cues, mixed mouse/keybind parity, and slide-in System Wiki."
+      "description": "18 proto Scouts funnel through a 2-Base corridor."
     }
   ]
 }

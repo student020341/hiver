@@ -212,6 +212,33 @@ button:disabled {
 .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 
+.vec-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.vec-field input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(10, 14, 20, 0.75);
+  color: var(--text);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.vec-field input[type="number"]:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .sub-label {
   font-size: 11px;
   font-weight: 700;

@@ -187,7 +187,7 @@ async function init() {
   for (let i = 0; i < renderer.MAX_INSTANCES; i++) {
     swarmRadii[i] = i === 0 ? 0 : 1.5 + Math.sqrt(i) * 0.85;
     swarmAngles[i] = i * 2.39996;
-    renderer.instanceData[i * 8 + 7] = (i * 0.37) % 6.28;
+    renderer.instanceData[i * 12 + 7] = (i * 0.37) % 6.28;
   }
 
   // Mount floating windows before caching inner control refs (reparenting keeps element IDs intact).
@@ -2137,7 +2137,7 @@ async function init() {
     const waveSpeed = 28.0;
     const maxRadius = 45.0;
     for (let i = 0; i < activeCount; i++) {
-      const dist = Math.hypot(renderer.instanceData[i * 8 + 0], renderer.instanceData[i * 8 + 2]);
+      const dist = Math.hypot(renderer.instanceData[i * 12 + 0], renderer.instanceData[i * 12 + 2]);
       if (dist <= maxRadius) staggerTimers[i] = 1.0 + (dist / waveSpeed) * 2.2;
     }
   };
@@ -2843,7 +2843,7 @@ async function init() {
     const inst = renderer.instanceData;
 
     for (let i = 0; i < activeCount; i++) {
-      const idx = i * 8;
+      const idx = i * 12;
       if (i === 0 && !swarmMode) {
         inst[idx + 0] = 0; inst[idx + 1] = 0; inst[idx + 2] = 0; inst[idx + 3] = 0;
       } else {

@@ -1,14 +1,8 @@
 // Sandbox launcher and scenario runner routed by ?scenario=<group>/<name> for static-host compatibility.
 
 import { validateMap } from '../core/map.js';
-import { createTxLog, clearTxLog, formatTxLog, recordTx } from '../core/txlog.js';
-import { mountHubScene } from '../game/scenes/hub.js';
-import { mountMissionScene } from '../game/scenes/mission.js';
-import { mountScaleCheckScene } from './scenes/scale-check.js';
+import { createTxLog, clearTxLog, formatTxLog } from '../core/txlog.js';
 import { mountSteeringScene } from './scenes/steering-test.js';
-import { mountLoopSmokeScene } from './scenes/loop-smoke.js';
-import { mountCombatIntroScene } from './scenes/combat-intro.js';
-import { mountUiUnlocksScene } from './scenes/ui-unlocks.js';
 
 const REGISTRY_URL = './scenarios/index.json';
 const SCENARIO_ID_RE = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i;
@@ -224,195 +218,24 @@ async function renderRunner(rawId) {
     return;
   }
 
-  if (validated.map.scene === 'hub') {
-    el.runnerView.classList.add('hidden');
-    el.sceneHost.classList.remove('hidden');
-    try {
-      const [drone, hive] = await Promise.all([
-        fetchJson('../assets/drone.json'),
-        fetchJson('../assets/hive.json'),
-      ]);
-      activeScene = await mountHubScene({
-        container: el.sceneHost,
-        map: validated.map,
-        assets: { drone, hive },
-        ports: {
-          txLog,
-          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
-          onLaunch: (payload) => {
-            recordTx(txLog, 'LAUNCH', `target=${payload.target} drones=${payload.totalUnits} hubMinerals=${payload.hubMinerals}`);
-            el.portLog.textContent = `onLaunch (sandbox stub)\n${JSON.stringify(payload, null, 2)}`;
-            el.portLog.classList.remove('hidden');
-            console.log('[sandbox onLaunch]', payload);
-          },
-        },
-      });
-    } catch (err) {
-      showFallbackPreview(raw, `Failed to start Hub scene: ${err.message}`);
-    }
-    return;
-  }
-
-  if (validated.map.scene === 'mission') {
-    el.runnerView.classList.add('hidden');
-    el.sceneHost.classList.remove('hidden');
-    try {
-      const [drone, hive, mineral] = await Promise.all([
-        fetchJson('../assets/drone.json'),
-        fetchJson('../assets/hive.json'),
-        fetchJson('../assets/mineral.json'),
-      ]);
-      activeScene = await mountMissionScene({
-        container: el.sceneHost,
-        map: validated.map,
-        assets: { drone, hive, mineral },
-        ports: {
-          txLog,
-          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
-          onExtract: (payload) => {
-            recordTx(txLog, 'EXTRACT', `out=${payload.extracted.drones}D/${payload.extracted.hives}H min=${payload.extracted.minerals} left=${payload.leftBehind.drones}D/${payload.leftBehind.hives}H`);
-            el.portLog.textContent = `onExtract (sandbox stub)\n${JSON.stringify(payload, null, 2)}`;
-            el.portLog.classList.remove('hidden');
-            console.log('[sandbox onExtract]', payload);
-          },
-        },
-      });
-    } catch (err) {
-      showFallbackPreview(raw, `Failed to start Mission scene: ${err.message}`);
-    }
-    return;
-  }
-
-  if (validated.map.scene === 'scale-check') {
-    el.runnerView.classList.add('hidden');
-    el.sceneHost.classList.remove('hidden');
-    try {
-      const [drone, hive, mineral, linger, deer] = await Promise.all([
-        fetchJson('../assets/drone.json'),
-        fetchJson('../assets/hive.json'),
-        fetchJson('../assets/mineral.json'),
-        fetchJson('../assets/linger.json'),
-        fetchJson('../assets/deer.json'),
-      ]);
-      activeScene = await mountScaleCheckScene({
-        container: el.sceneHost,
-        map: validated.map,
-        assets: { drone, hive, mineral, linger, deer },
-        ports: {
-          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
-          onCopy: (metrics) => {
-            el.portLog.textContent = `scale-check metrics\n${JSON.stringify(metrics, null, 2)}`;
-            el.portLog.classList.remove('hidden');
-          },
-        },
-      });
-    } catch (err) {
-      showFallbackPreview(raw, `Failed to start Scale Check scene: ${err.message}`);
-    }
-    return;
-  }
-
   if (validated.map.scene === 'steering') {
     el.runnerView.classList.add('hidden');
     el.sceneHost.classList.remove('hidden');
     try {
-      const [drone, hive] = await Promise.all([
-        fetchJson('../assets/drone.json'),
-        fetchJson('../assets/hive.json'),
+      const [scout, base] = await Promise.all([
+        fetchJson('../assets/proto/scout.json'),
+        fetchJson('../assets/proto/base.json'),
       ]);
       activeScene = await mountSteeringScene({
         container: el.sceneHost,
         map: validated.map,
-        assets: { drone, hive },
+        assets: { scout, base },
         ports: {
           onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
         },
       });
     } catch (err) {
       showFallbackPreview(raw, `Failed to start Steering scene: ${err.message}`);
-    }
-    return;
-  }
-
-  if (validated.map.scene === 'loop') {
-    el.runnerView.classList.add('hidden');
-    el.sceneHost.classList.remove('hidden');
-    try {
-      const [hub, mission, combat, drone, hive, mineral, linger, deer] = await Promise.all([
-        fetchJson('./scenarios/hub/mvp.json'),
-        fetchJson('./scenarios/missions/mission-0.json'),
-        fetchJson('./scenarios/missions/combat-intro.json'),
-        fetchJson('../assets/drone.json'),
-        fetchJson('../assets/hive.json'),
-        fetchJson('../assets/mineral.json'),
-        fetchJson('../assets/linger.json'),
-        fetchJson('../assets/deer.json'),
-      ]);
-      activeScene = await mountLoopSmokeScene({
-        container: el.sceneHost,
-        maps: { hub, mission, combat },
-        assets: { drone, hive, mineral, linger, deer },
-        ports: {
-          txLog,
-          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
-          onEvent: (ev) => {
-            recordTx(txLog, ev.phase.toUpperCase(), `run=${ev.run} min=${ev.bankedMinerals ?? ev.hubMinerals ?? 0}`);
-            el.portLog.textContent = `${ev.phase} (run #${ev.run})\n${JSON.stringify(ev, null, 2)}`;
-            el.portLog.classList.remove('hidden');
-          },
-        },
-      });
-    } catch (err) {
-      showFallbackPreview(raw, `Failed to start Loop Smoke scene: ${err.message}`);
-    }
-    return;
-  }
-
-  if (validated.map.scene === 'combat-intro') {
-    el.runnerView.classList.add('hidden');
-    el.sceneHost.classList.remove('hidden');
-    try {
-      const [drone, hive, linger, deer] = await Promise.all([
-        fetchJson('../assets/drone.json'),
-        fetchJson('../assets/hive.json'),
-        fetchJson('../assets/linger.json'),
-        fetchJson('../assets/deer.json'),
-      ]);
-      activeScene = await mountCombatIntroScene({
-        container: el.sceneHost,
-        map: validated.map,
-        assets: { drone, hive, linger, deer },
-        ports: {
-          txLog,
-          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
-          onExtract: (payload) => {
-            recordTx(txLog, 'EXTRACT', `out=${payload.extracted.drones}D/${payload.extracted.lingers}L/${payload.extracted.hives}H meat=${payload.extracted.meat} crys=${payload.extracted.minerals}`);
-            el.portLog.textContent = `onExtract (combat-intro)\n${JSON.stringify(payload, null, 2)}`;
-            el.portLog.classList.remove('hidden');
-          },
-        },
-      });
-    } catch (err) {
-      showFallbackPreview(raw, `Failed to start Combat Intro scene: ${err.message}`);
-    }
-    return;
-  }
-
-  if (validated.map.scene === 'ui-unlocks') {
-    el.runnerView.classList.add('hidden');
-    el.sceneHost.classList.remove('hidden');
-    try {
-      const hive = await fetchJson('../assets/hive.json');
-      activeScene = await mountUiUnlocksScene({
-        container: el.sceneHost,
-        map: validated.map,
-        assets: { hive },
-        ports: {
-          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
-        },
-      });
-    } catch (err) {
-      showFallbackPreview(raw, `Failed to start UI Unlocks scene: ${err.message}`);
     }
     return;
   }

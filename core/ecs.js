@@ -1,6 +1,9 @@
 // Lean, DOM-free Struct-of-Arrays ECS with auto-doubling hot pools and optional SparseSet stores.
 // Memory layout stays contiguous for swarm updates and direct WebGPU instance buffer packing.
 
+import { INSTANCE_FLOATS } from './shader.js';
+export { INSTANCE_FLOATS };
+
 export const EntityKind = Object.freeze({
   NONE: 0,
   DRONE: 1,
@@ -274,14 +277,15 @@ export function destroyEntity(world, id) {
   return true;
 }
 
-// Pack active entities of a given kind into a flat 8-float-per-instance buffer matching core/shader.js:
-// [x, y, z, angle, moveAmt, atkAmt, hurtAmt, phase]. Returns the number of instances written.
-export function packInstancesByKind(world, kind, out) {
-  const maxInstances = Math.floor(out.length / 8);
+// Pack active entities of a given kind into a flat 12-float-per-instance buffer matching core/shader.js:
+// [x, y, z, angle, moveAmt, atkAmt, hurtAmt, phase, tintR, tintG, tintB, tintA].
+// Optional tintSet maps entity id -> [r, g, b, a] (defaults to white [1, 1, 1, 1]).
+export function packInstancesByKind(world, kind, out, tintSet = null) {
+  const maxInstances = Math.floor(out.length / INSTANCE_FLOATS);
   let count = 0;
   for (let i = 0; i < world.highWater && count < maxInstances; i++) {
     if (world.alive[i] === 0 || world.kind[i] !== kind) continue;
-    const base = count * 8;
+    const base = count * INSTANCE_FLOATS;
     out[base] = world.x[i];
     out[base + 1] = world.y[i];
     out[base + 2] = world.z[i];
@@ -290,6 +294,18 @@ export function packInstancesByKind(world, kind, out) {
     out[base + 5] = world.atkAmt[i];
     out[base + 6] = world.hurtAmt[i];
     out[base + 7] = world.phase[i];
+    const tint = tintSet ? tintSet.get(i) : null;
+    if (tint) {
+      out[base + 8] = tint[0];
+      out[base + 9] = tint[1];
+      out[base + 10] = tint[2];
+      out[base + 11] = tint[3] ?? 1;
+    } else {
+      out[base + 8] = 1;
+      out[base + 9] = 1;
+      out[base + 10] = 1;
+      out[base + 11] = 1;
+    }
     count++;
   }
   return count;

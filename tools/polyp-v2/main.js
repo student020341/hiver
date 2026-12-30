@@ -11,7 +11,11 @@ import {
   duplicatePart,
   mirrorDuplicatePart,
   deletePart,
+  deleteTriangle,
+  deleteVertices,
   getPartVertexIndices,
+  getPartBounds,
+  setPartSize,
   computeCentroid,
   movePart,
   rotatePartAxis,
@@ -28,9 +32,11 @@ import {
   makeViewProj,
   invertMat4,
   unprojectRay,
+  projectPoint,
   pickVertexScreen,
   dot,
   sub,
+  cross,
   pickTriangle,
 } from '../../core/math.js';
 import { createRenderer } from '../polyp/renderer.js';
@@ -88,6 +94,7 @@ const MENU_GROUPS = [
       { id: 'mutate', label: 'Mutate', key: 'KeyM', keyLabel: 'M' },
       { id: 'paint', label: 'Paint', key: 'KeyC', keyLabel: 'C' },
       { id: 'parts', label: 'Parts', key: 'KeyA', keyLabel: 'A' },
+      { id: 'transform', label: 'Transform', key: 'KeyT', keyLabel: 'T' },
       { id: 'motion', label: 'Motion', key: 'KeyO', keyLabel: 'O' },
     ],
   },
@@ -136,6 +143,79 @@ function findMirrorTriangle(model, triIdx, eps = 0.04) {
     if (d < bestD) { bestD = d; best = i; }
   }
   return best;
+}
+
+// Pick the closest vertex in screen space filtered by inclusion or exclusion of a vertex index set.
+function pickVertexFiltered(model, px, py, viewProj, width, height, thresholdPx, filterSet, invert = false) {
+  let bestIdx = -1;
+  let bestD = thresholdPx;
+  for (let i = 0; i < model.vertices.length; i++) {
+    const inSet = filterSet.has(i);
+    if (invert ? inSet : !inSet) continue;
+    const p = projectPoint(model.vertices[i], viewProj, width, height);
+    if (!p) continue;
+    const d = Math.hypot(p.x - px, p.y - py);
+    if (d < bestD) { bestD = d; bestIdx = i; }
+  }
+  return bestIdx;
+}
+
+// Return unique vertex indices referenced by the given triangle index set.
+function getFaceVertexIndices(model, faceSet) {
+  const out = new Set();
+  for (const ti of faceSet) {
+    const t = model.triangles[ti];
+    if (!t) continue;
+    out.add(t[0]); out.add(t[1]); out.add(t[2]);
+  }
+  return Array.from(out);
+}
+
+// Append a slightly offset wireframe outline for a triangle so selection/hover stands out cleanly.
+function appendTriangleOutline(out, model, triIdx, col) {
+  const t = model.triangles[triIdx];
+  if (!t) return;
+  const a = model.vertices[t[0]];
+  const b = model.vertices[t[1]];
+  const c = model.vertices[t[2]];
+  if (!a || !b || !c) return;
+  const n = cross(sub(b, a), sub(c, a));
+  const len = Math.hypot(n[0], n[1], n[2]) || 1;
+  const eps = 0.006;
+  const nx = (n[0] / len) * eps;
+  const ny = (n[1] / len) * eps;
+  const nz = (n[2] / len) * eps;
+  const pa = [a[0] + nx, a[1] + ny, a[2] + nz];
+  const pb = [b[0] + nx, b[1] + ny, b[2] + nz];
+  const pc = [c[0] + nx, c[1] + ny, c[2] + nz];
+  const seg = (p, q) => {
+    out.push(p[0], p[1], p[2], col[0], col[1], col[2], col[3]);
+    out.push(q[0], q[1], q[2], col[0], col[1], col[2], col[3]);
+  };
+  seg(pa, pb); seg(pb, pc); seg(pc, pa);
+}
+
+// Rotate a set of vertices around origin along an axis ('x' | 'y' | 'z').
+function rotateVerticesAround(model, indices, origin, axis, angle) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  for (const vi of indices) {
+    const v = model.vertices[vi];
+    if (!v) continue;
+    const dx = v[0] - origin[0];
+    const dy = v[1] - origin[1];
+    const dz = v[2] - origin[2];
+    if (axis === 'x') {
+      v[1] = origin[1] + dy * c - dz * s;
+      v[2] = origin[2] + dy * s + dz * c;
+    } else if (axis === 'y') {
+      v[0] = origin[0] + dx * c + dz * s;
+      v[2] = origin[2] - dx * s + dz * c;
+    } else {
+      v[0] = origin[0] + dx * c - dy * s;
+      v[1] = origin[1] + dx * s + dy * c;
+    }
+  }
 }
 
 // Build a crisp floor +Z nose arrow so model forward direction is always unmistakable.
@@ -209,6 +289,7 @@ async function boot() {
   const modelNameEl = document.getElementById('model-name');
   const btnUndo = document.getElementById('btn-undo');
   const btnRedo = document.getElementById('btn-redo');
+  const btnNew = document.getElementById('btn-new');
   const btnImport = document.getElementById('btn-import');
   const btnExport = document.getElementById('btn-export');
   const btnWiki = document.getElementById('btn-wiki');
@@ -273,7 +354,7 @@ async function boot() {
   }
 
   let activePartId = 0;
-  let contextMode = 'part'; // 'model' | 'part' | 'vertex' | 'brush'
+  let contextMode = 'part'; // 'model' | 'part' | 'vertex' | 'brush' | 'face'
   let toolMode = 'move'; // 'move' | 'rotate' | 'scale'
   let activeColorIdx = 0;
   let paintEmissive = false;
@@ -284,6 +365,12 @@ async function boot() {
   let menuGroupKey = null; // active group id while navigating grouped menu via Space -> group -> item
   let selectedVerts = new Set();
   let hoveredVert = -1;
+  let selectedFaces = new Set();
+  let hoveredFace = -1;
+  let transformRefPartId = -1;
+  let transformAnchor = 'center'; // 'center' | 'pivot'
+  let transformGap = 0;
+  let transformInputs = null;
   let brushCenter = [0, 0.54, 0];
   let brushRadius = 0.5;
   let undoStack = [];
@@ -351,6 +438,8 @@ async function boot() {
     brushCenter = [...snap.brushCenter];
     activePartId = model.parts.some((p) => p.id === snap.activePartId) ? snap.activePartId : model.parts[0].id;
     selectedVerts.clear();
+    selectedFaces.clear();
+    hoveredFace = -1;
   }
 
   function syncPaintControls() {
@@ -407,6 +496,10 @@ async function boot() {
     if (contextMode === 'vertex' && selectedVerts.size > 0) {
       return computeCentroid(model, Array.from(selectedVerts));
     }
+    if (contextMode === 'face' && selectedFaces.size > 0) {
+      const fVerts = getFaceVertexIndices(model, selectedFaces);
+      if (fVerts.length > 0) return computeCentroid(model, fVerts);
+    }
     const part = getActivePart();
     return part ? [...part.pivot] : [0, 0, 0];
   }
@@ -417,6 +510,31 @@ async function boot() {
 
     const preview = [];
     if (displayOpts.showArrow && !cleanShot) appendForwardArrowLines(preview);
+    if (contextMode === 'face' && !cleanShot) {
+      for (const ti of selectedFaces) {
+        appendTriangleOutline(preview, model, ti, [1.0, 0.78, 0.22, 0.98]);
+        if (xMirror) {
+          const mt = findMirrorTriangle(model, ti);
+          if (mt >= 0 && !selectedFaces.has(mt)) {
+            appendTriangleOutline(preview, model, mt, [1.0, 0.78, 0.22, 0.55]);
+          }
+        }
+      }
+      if (hoveredFace >= 0 && !selectedFaces.has(hoveredFace)) {
+        appendTriangleOutline(preview, model, hoveredFace, [0.35, 0.92, 1.0, 0.85]);
+      }
+    }
+    if (dragSnap && !cleanShot) {
+      const sp = dragSnap.startModel.vertices[dragSnap.sourceIdx];
+      const ep = dragSnap.targetIdx >= 0
+        ? dragSnap.startModel.vertices[dragSnap.targetIdx]
+        : model.vertices[dragSnap.sourceIdx];
+      if (sp && ep) {
+        const col = dragSnap.targetIdx >= 0 ? [0.29, 0.98, 0.62, 0.98] : [1.0, 0.82, 0.25, 0.9];
+        preview.push(sp[0], sp[1], sp[2], col[0], col[1], col[2], col[3]);
+        preview.push(ep[0], ep[1], ep[2], col[0], col[1], col[2], col[3]);
+      }
+    }
 
     let markerSet = selectedVerts;
     if (contextMode === 'brush') {
@@ -428,7 +546,12 @@ async function boot() {
       renderer.uploadReference(null, 0);
     }
     renderer.uploadPreview(new Float32Array(preview));
-    renderer.uploadMarkers(model, markerSet, -1, hoveredVert);
+    let secondaryMarker = -1;
+    if (dragSnap) {
+      markerSet = new Set([dragSnap.sourceIdx]);
+      secondaryMarker = dragSnap.targetIdx;
+    }
+    renderer.uploadMarkers(model, markerSet, secondaryMarker, hoveredVert);
 
     const origin = getGizmoOrigin();
     renderer.uploadPivotMarker(origin);
@@ -440,7 +563,51 @@ async function boot() {
     renderer.uploadGizmo(gData);
 
     hudStats.textContent = `Verts: ${model.vertices.length} · Tris: ${model.triangles.length} · Parts: ${model.parts.length} · Ctx: ${contextMode}`;
+    syncTransformInputs();
     scheduleAutosave();
+  }
+
+  // Refresh live Transform drawer inputs without overwriting whichever box the user is typing in.
+  function syncTransformInputs() {
+    if (activeDrawer !== 'transform' || !transformInputs) return;
+    const setIfIdle = (el, val) => {
+      if (!el || document.activeElement === el) return;
+      el.value = Number.isFinite(val) ? String(Math.round(val * 1000) / 1000) : '0';
+    };
+    const bounds = getPartBounds(model, activePartId);
+    const part = getActivePart();
+    if (bounds) {
+      transformInputs.pos.forEach((el, i) => setIfIdle(el, bounds.center[i]));
+      transformInputs.size.forEach((el, i) => setIfIdle(el, bounds.size[i]));
+    }
+    if (part) {
+      transformInputs.pivot.forEach((el, i) => setIfIdle(el, part.pivot[i]));
+    }
+  }
+
+  // Place active part flush against target part along one signed axis ('+y' | '-y' | '+x' | '-x' | '+z' | '-z').
+  function stackPartRelative(srcPartId, dstPartId, dir, anchor = 'center', gap = 0) {
+    const srcPart = model.parts.find((p) => p.id === srcPartId);
+    const dstPart = model.parts.find((p) => p.id === dstPartId);
+    const srcB = getPartBounds(model, srcPartId);
+    const dstB = getPartBounds(model, dstPartId);
+    if (!srcPart || !dstPart || !srcB || !dstB) return false;
+
+    const sign = dir.startsWith('-') ? -1 : 1;
+    const axis = dir[1];
+    const ai = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+    const delta = [0, 0, 0];
+
+    if (sign > 0) delta[ai] = dstB.max[ai] - srcB.min[ai] + gap;
+    else delta[ai] = dstB.min[ai] - srcB.max[ai] - gap;
+
+    for (let i = 0; i < 3; i++) {
+      if (i === ai) continue;
+      if (anchor === 'pivot') delta[i] = dstPart.pivot[i] - srcPart.pivot[i];
+      else delta[i] = dstB.center[i] - srcB.center[i];
+    }
+    movePart(model, srcPartId, delta, 'part');
+    return true;
   }
 
   function focusCamera(mode) {
@@ -478,6 +645,8 @@ async function boot() {
 
   function setContext(mode) {
     contextMode = mode;
+    if (mode !== 'face') hoveredFace = -1;
+    if (mode === 'face') hoveredVert = -1;
     ctxButtons.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.ctx === mode));
     brushBar.classList.toggle('hidden', mode !== 'brush');
     syncGeometry();
@@ -503,8 +672,27 @@ async function boot() {
   modelNameEl.onchange = () => {
     model.name = modelNameEl.value.trim() || 'untitled';
   };
+  // Reset the workspace to a blank untitled model and unlink from any active library entry.
+  function createNewModel() {
+    cancelMutationPreview(false);
+    pushUndo();
+    setActiveLibId(null);
+    model = createEmptyModel('untitled');
+    activePartId = model.parts[0].id;
+    selectedVerts.clear();
+    hoveredVert = -1;
+    selectedFaces.clear();
+    hoveredFace = -1;
+    brushCenter = [0, 0, 0];
+    turretAngle = 0;
+    syncGeometry();
+    if (activeDrawer === 'library') openDrawer('library');
+    setStatus('Created blank model "untitled".');
+  }
+
   btnUndo.onclick = undo;
   btnRedo.onclick = redo;
+  btnNew.onclick = createNewModel;
   btnImport.onclick = async () => {
     try {
       const loaded = await openModelFile();
@@ -514,6 +702,8 @@ async function boot() {
       model = normalizeModel(loaded);
       activePartId = model.parts[0].id;
       selectedVerts.clear();
+      selectedFaces.clear();
+      hoveredFace = -1;
       const verts = getPartVertexIndices(model, activePartId);
       if (verts.length > 0) brushCenter = computeCentroid(model, verts);
       syncGeometry();
@@ -869,6 +1059,7 @@ async function boot() {
     activeDrawer = id;
     drawer.classList.remove('hidden');
     drawerBody.innerHTML = '';
+    transformInputs = null;
 
     if (id === 'primitives') {
       drawerTitle.textContent = 'Add Primitive';
@@ -1135,7 +1326,9 @@ async function boot() {
       const hint = document.createElement('p');
       hint.className = 'muted';
       hint.style.margin = '0';
-      hint.textContent = 'Click any triangle on the model to paint that face directly.';
+      hint.textContent = contextMode === 'face'
+        ? 'Shift+Click faces to multi-select, then click Paint Selected.'
+        : 'Click any triangle on the model to paint that face directly.';
       drawerBody.appendChild(hint);
 
       const emLabel = document.createElement('label');
@@ -1175,6 +1368,212 @@ async function boot() {
       };
       act.append(btnPaintPart, btnAddSwatch);
       drawerBody.appendChild(act);
+
+      if (selectedFaces.size > 0) {
+        const btnPaintFaces = document.createElement('button');
+        btnPaintFaces.type = 'button';
+        btnPaintFaces.className = 'primary';
+        btnPaintFaces.textContent = `Paint Selected Faces (${selectedFaces.size})`;
+        btnPaintFaces.onclick = () => {
+          pushUndo();
+          const targets = new Set(selectedFaces);
+          if (xMirror) {
+            for (const ti of selectedFaces) {
+              const mt = findMirrorTriangle(model, ti);
+              if (mt >= 0) targets.add(mt);
+            }
+          }
+          for (const ti of targets) {
+            const t = model.triangles[ti];
+            if (!t) continue;
+            t[3] = activeColorIdx;
+            t[5] = paintEmissive ? 1 : 0;
+          }
+          syncGeometry();
+          setStatus(`Painted ${targets.size} face${targets.size === 1 ? '' : 's'}${xMirror ? ' (w/ mirror)' : ''}.`);
+        };
+        drawerBody.appendChild(btnPaintFaces);
+      }
+      return;
+    }
+
+    if (id === 'transform') {
+      drawerTitle.textContent = 'Transform';
+      const part = getActivePart();
+      const bounds = getPartBounds(model, activePartId);
+      const header = document.createElement('div');
+      header.className = 'sub-label';
+      header.textContent = `Part: ${part ? part.name : 'none'}`;
+      drawerBody.appendChild(header);
+
+      const makeVecRow = (label, vals, step, minVal, onCommit) => {
+        const lbl = document.createElement('div');
+        lbl.className = 'sub-label';
+        lbl.textContent = label;
+        const row = document.createElement('div');
+        row.className = 'grid-3';
+        const names = label === 'Size (W / H / D)' ? ['W', 'H', 'D'] : ['X', 'Y', 'Z'];
+        const inputs = [0, 1, 2].map((i) => {
+          const wrap = document.createElement('label');
+          wrap.className = 'vec-field';
+          const inp = document.createElement('input');
+          inp.type = 'number';
+          inp.step = String(step);
+          if (minVal !== null) inp.min = String(minVal);
+          inp.value = String(Math.round((vals[i] ?? 0) * 1000) / 1000);
+          inp.onchange = () => {
+            const num = Number(inp.value);
+            if (!Number.isFinite(num)) return;
+            onCommit(i, num);
+          };
+          wrap.append(Object.assign(document.createElement('span'), { textContent: names[i] }), inp);
+          row.appendChild(wrap);
+          return inp;
+        });
+        drawerBody.append(lbl, row);
+        return inputs;
+      };
+
+      const posInputs = makeVecRow(
+        'Position (Bounds Center)',
+        bounds ? bounds.center : [0, 0, 0],
+        0.05,
+        null,
+        (i, val) => {
+          const b = getPartBounds(model, activePartId);
+          if (!b) return;
+          const delta = [0, 0, 0];
+          delta[i] = val - b.center[i];
+          if (Math.abs(delta[i]) < 1e-6) return;
+          pushUndo();
+          movePart(model, activePartId, delta, 'part');
+          syncGeometry();
+        }
+      );
+
+      const sizeInputs = makeVecRow(
+        'Size (W / H / D)',
+        bounds ? bounds.size : [0, 0, 0],
+        0.05,
+        0.01,
+        (i, val) => {
+          if (val <= 0) return;
+          pushUndo();
+          setPartSize(model, activePartId, ['x', 'y', 'z'][i], val);
+          syncGeometry();
+        }
+      );
+
+      const pivotInputs = makeVecRow(
+        'Pivot',
+        part ? part.pivot : [0, 0, 0],
+        0.05,
+        null,
+        (i, val) => {
+          const p = getActivePart();
+          if (!p) return;
+          pushUndo();
+          p.pivot[i] = val;
+          syncGeometry();
+        }
+      );
+
+      transformInputs = { pos: posInputs, size: sizeInputs, pivot: pivotInputs };
+
+      const alignLbl = document.createElement('div');
+      alignLbl.className = 'sub-label';
+      alignLbl.textContent = 'Quick Align';
+      const alignRow = document.createElement('div');
+      alignRow.className = 'grid-3';
+      const addAlign = (text, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = text;
+        b.onclick = fn;
+        alignRow.appendChild(b);
+      };
+      addAlign('Ground Y=0', () => { pushUndo(); groundPart(model, activePartId); syncGeometry(); });
+      addAlign('Center X', () => { pushUndo(); centerPartAxis(model, activePartId, 'x'); syncGeometry(); });
+      addAlign('Center Z', () => { pushUndo(); centerPartAxis(model, activePartId, 'z'); syncGeometry(); });
+      drawerBody.append(alignLbl, alignRow);
+
+      const otherParts = model.parts.filter((p) => p.id !== activePartId);
+      const stackLbl = document.createElement('div');
+      stackLbl.className = 'sub-label';
+      stackLbl.textContent = 'Place Relative (Flush)';
+      drawerBody.appendChild(stackLbl);
+
+      if (otherParts.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.style.margin = '0';
+        empty.textContent = 'Add another part to stack or align relative to it.';
+        drawerBody.appendChild(empty);
+      } else {
+        if (!otherParts.some((p) => p.id === transformRefPartId)) {
+          transformRefPartId = otherParts[0].id;
+        }
+        const refRow = document.createElement('div');
+        refRow.className = 'field-row';
+        const refSel = document.createElement('select');
+        for (const op of otherParts) {
+          const o = document.createElement('option');
+          o.value = String(op.id);
+          o.textContent = op.name;
+          refSel.appendChild(o);
+        }
+        refSel.value = String(transformRefPartId);
+        refSel.onchange = () => { transformRefPartId = Number(refSel.value); };
+        refRow.append(Object.assign(document.createElement('span'), { textContent: 'Target' }), refSel);
+        drawerBody.appendChild(refRow);
+
+        const optRow = document.createElement('div');
+        optRow.className = 'grid-2';
+        const anchWrap = document.createElement('label');
+        anchWrap.className = 'vec-field';
+        const anchSel = document.createElement('select');
+        for (const [val, label] of [['center', 'Center'], ['pivot', 'Pivot']]) {
+          const o = document.createElement('option');
+          o.value = val; o.textContent = label;
+          anchSel.appendChild(o);
+        }
+        anchSel.value = transformAnchor;
+        anchSel.onchange = () => { transformAnchor = anchSel.value; };
+        anchWrap.append(Object.assign(document.createElement('span'), { textContent: 'Anchor' }), anchSel);
+
+        const gapWrap = document.createElement('label');
+        gapWrap.className = 'vec-field';
+        const gapInp = document.createElement('input');
+        gapInp.type = 'number';
+        gapInp.step = '0.01';
+        gapInp.value = String(transformGap);
+        gapInp.onchange = () => {
+          const n = Number(gapInp.value);
+          if (Number.isFinite(n)) transformGap = n;
+        };
+        gapWrap.append(Object.assign(document.createElement('span'), { textContent: 'Gap / Inset' }), gapInp);
+        optRow.append(anchWrap, gapWrap);
+        drawerBody.appendChild(optRow);
+
+        const dirRow = document.createElement('div');
+        dirRow.className = 'grid-3';
+        for (const [dir, label] of [
+          ['+y', '+Y Top'], ['+x', '+X Right'], ['+z', '+Z Front'],
+          ['-y', '-Y Bot'], ['-x', '-X Left'], ['-z', '-Z Back'],
+        ]) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.onclick = () => {
+            pushUndo();
+            stackPartRelative(activePartId, transformRefPartId, dir, transformAnchor, transformGap);
+            syncGeometry();
+            const dst = model.parts.find((p) => p.id === transformRefPartId);
+            setStatus(`Placed "${part?.name}" ${label} of "${dst?.name}" (gap ${transformGap}).`);
+          };
+          dirRow.appendChild(b);
+        }
+        drawerBody.appendChild(dirRow);
+      }
       return;
     }
 
@@ -1314,7 +1713,11 @@ async function boot() {
     if (id === 'library') {
       drawerTitle.textContent = 'Library (polyp_db)';
       const row = document.createElement('div');
-      row.className = 'grid-2';
+      row.className = 'grid-3';
+      const btnLibNew = document.createElement('button');
+      btnLibNew.type = 'button';
+      btnLibNew.textContent = 'New';
+      btnLibNew.onclick = createNewModel;
       const btnSave = document.createElement('button');
       btnSave.type = 'button';
       btnSave.className = 'primary';
@@ -1324,7 +1727,7 @@ async function boot() {
       btnSaveCopy.type = 'button';
       btnSaveCopy.textContent = 'Save Copy';
       btnSaveCopy.onclick = () => saveToLibrary(true);
-      row.append(btnSave, btnSaveCopy);
+      row.append(btnLibNew, btnSave, btnSaveCopy);
       drawerBody.appendChild(row);
 
       const listEl = document.createElement('div');
@@ -1341,6 +1744,8 @@ async function boot() {
           model = loaded.model;
           activePartId = model.parts[0].id;
           selectedVerts.clear();
+          selectedFaces.clear();
+          hoveredFace = -1;
           const verts = getPartVertexIndices(model, activePartId);
           if (verts.length > 0) brushCenter = computeCentroid(model, verts);
           syncGeometry();
@@ -1366,6 +1771,8 @@ async function boot() {
   let orbiting = false;
   let lastX = 0, lastY = 0;
   let dragGizmo = null;
+  let vSnapHeld = false;
+  let dragSnap = null;
   let rmbDown = null;
   let lmbOrbit = false;
 
@@ -1400,14 +1807,37 @@ async function boot() {
           const verts = getPartVertexIndices(model, pid);
           if (verts.length > 0) brushCenter = computeCentroid(model, verts);
           selectedVerts.clear();
+          selectedFaces.clear();
+          hoveredFace = -1;
           syncGeometry();
-          if (activeDrawer === 'parts' || activeDrawer === 'motion') openDrawer(activeDrawer);
+          if (activeDrawer === 'parts' || activeDrawer === 'motion' || activeDrawer === 'transform') openDrawer(activeDrawer);
           const part = getActivePart();
           setStatus(`Picked part "${part ? part.name : pid}".`);
         } else {
           setStatus('No part under cursor.');
         }
         return;
+      }
+
+      // Unity-style V vertex snap: while holding V in Part + Move, grab a corner of the active part to snap onto another part.
+      if (vSnapHeld && contextMode === 'part' && toolMode === 'move') {
+        const partSet = new Set(getPartVertexIndices(model, activePartId));
+        const srcIdx = pickVertexFiltered(model, px, py, latestViewProj, rect.width, rect.height, 18, partSet, false);
+        if (srcIdx >= 0) {
+          cancelMutationPreview(false);
+          pushUndo();
+          dragSnap = {
+            sourceIdx: srcIdx,
+            targetIdx: -1,
+            startModel: cloneModel(model),
+            baseVertSet: partSet,
+          };
+          hoveredVert = srcIdx;
+          canvas.setPointerCapture(e.pointerId);
+          syncGeometry();
+          setStatus(`Snapping from v${srcIdx} — drag onto another part's corner.`);
+          return;
+        }
       }
 
       const origin = getGizmoOrigin();
@@ -1435,14 +1865,15 @@ async function boot() {
           baseVerts: model.vertices.map((v) => [...v]),
           basePivots: model.parts.map((p) => [...p.pivot]),
           weights: contextMode === 'brush' ? computeSoftWeights(model, brushCenter, brushRadius, activePartId) : null,
+          faceVerts: contextMode === 'face' ? getFaceVertexIndices(model, selectedFaces) : null,
           prevAngle: (isPlaneKey(axis) || axis === 'all') ? 0 : (startT ?? 0),
         };
         canvas.setPointerCapture(e.pointerId);
         return;
       }
 
-      // Click directly on a triangle while the Paint drawer is open to paint that single face (and X-mirror).
-      if (activeDrawer === 'paint') {
+      // Click directly on a triangle while the Paint drawer is open (outside Face context) to paint that face.
+      if (activeDrawer === 'paint' && contextMode !== 'face') {
         const ray = unprojectRay(px, py, rect.width, rect.height, latestInvViewProj);
         const triIdx = pickTriangle(model, ray);
         if (triIdx >= 0) {
@@ -1458,6 +1889,24 @@ async function boot() {
           }
           syncGeometry();
           setStatus(`Painted face #${triIdx}${xMirror ? ' (+mirror)' : ''}.`);
+          return;
+        }
+      }
+
+      // Pick and multi-select triangles in Face context (Shift+Click toggles; X-Mirror is mirrored live).
+      if (contextMode === 'face') {
+        const ray = unprojectRay(px, py, rect.width, rect.height, latestInvViewProj);
+        const triIdx = pickTriangle(model, ray);
+        if (triIdx >= 0) {
+          if (e.shiftKey) {
+            if (selectedFaces.has(triIdx)) selectedFaces.delete(triIdx);
+            else selectedFaces.add(triIdx);
+          } else {
+            selectedFaces = new Set([triIdx]);
+          }
+          syncGeometry();
+          if (activeDrawer === 'paint') openDrawer('paint');
+          setStatus(`Selected ${selectedFaces.size} face${selectedFaces.size === 1 ? '' : 's'} (Shift+Click to multi-select).`);
           return;
         }
       }
@@ -1511,6 +1960,46 @@ async function boot() {
       return;
     }
 
+    if (dragSnap && latestViewProj) {
+      const hitDst = pickVertexFiltered(
+        dragSnap.startModel,
+        px,
+        py,
+        latestViewProj,
+        rect.width,
+        rect.height,
+        26,
+        dragSnap.baseVertSet,
+        true
+      );
+      for (let i = 0; i < model.vertices.length; i++) {
+        model.vertices[i][0] = dragSnap.startModel.vertices[i][0];
+        model.vertices[i][1] = dragSnap.startModel.vertices[i][1];
+        model.vertices[i][2] = dragSnap.startModel.vertices[i][2];
+      }
+      for (let i = 0; i < model.parts.length; i++) {
+        model.parts[i].pivot[0] = dragSnap.startModel.parts[i].pivot[0];
+        model.parts[i].pivot[1] = dragSnap.startModel.parts[i].pivot[1];
+        model.parts[i].pivot[2] = dragSnap.startModel.parts[i].pivot[2];
+      }
+      if (hitDst >= 0) {
+        const srcPos = dragSnap.startModel.vertices[dragSnap.sourceIdx];
+        const dstPos = dragSnap.startModel.vertices[hitDst];
+        movePart(model, activePartId, [
+          dstPos[0] - srcPos[0],
+          dstPos[1] - srcPos[1],
+          dstPos[2] - srcPos[2],
+        ], 'part');
+        dragSnap.targetIdx = hitDst;
+        setStatus(`Snapped v${dragSnap.sourceIdx} → v${hitDst}.`);
+      } else {
+        dragSnap.targetIdx = -1;
+        setStatus(`Snapping from v${dragSnap.sourceIdx} — hover another part's corner.`);
+      }
+      syncGeometry();
+      return;
+    }
+
     if (dragGizmo && latestInvViewProj) {
       const ray = unprojectRay(px, py, rect.width, rect.height, latestInvViewProj);
       const basis = getCameraBasis(cam);
@@ -1522,7 +2011,9 @@ async function boot() {
           const dA = wrapAngleDelta(curA - dragGizmo.prevAngle);
           dragGizmo.prevAngle = curA;
           if (contextMode === 'model') rotateModelAxis(model, dragGizmo.axis, dA);
-          else rotatePartAxis(model, activePartId, dragGizmo.axis, dA);
+          else if (contextMode === 'face' && dragGizmo.faceVerts && dragGizmo.faceVerts.length > 0) {
+            rotateVerticesAround(model, dragGizmo.faceVerts, dragGizmo.origin, dragGizmo.axis, dA);
+          } else rotatePartAxis(model, activePartId, dragGizmo.axis, dA);
           syncGeometry();
         }
         return;
@@ -1589,6 +2080,23 @@ async function boot() {
             applySoftMove(model, dragGizmo.baseVerts, mWeights, [-delta[0], delta[1], delta[2]]);
           }
           brushCenter = [dragGizmo.origin[0] + delta[0], dragGizmo.origin[1] + delta[1], dragGizmo.origin[2] + delta[2]];
+        } else if (contextMode === 'face' && dragGizmo.faceVerts) {
+          const movedSet = new Set(dragGizmo.faceVerts);
+          for (const vi of dragGizmo.faceVerts) {
+            const v = model.vertices[vi];
+            if (v) { v[0] += delta[0]; v[1] += delta[1]; v[2] += delta[2]; }
+          }
+          if (xMirror) {
+            for (const vi of dragGizmo.faceVerts) {
+              const mi = findMirrorVertex(model, vi);
+              if (mi >= 0 && !movedSet.has(mi)) {
+                model.vertices[mi][0] -= delta[0];
+                model.vertices[mi][1] += delta[1];
+                model.vertices[mi][2] += delta[2];
+                movedSet.add(mi);
+              }
+            }
+          }
         }
       } else if (toolMode === 'scale') {
         const factor = Math.max(0.15, 1 + dist);
@@ -1608,9 +2116,31 @@ async function boot() {
           scaleVertices(model, Array.from(selectedVerts), factor, scaleAxis);
         } else if (contextMode === 'brush' && dragGizmo.weights) {
           applySoftScale(model, dragGizmo.baseVerts, dragGizmo.weights, dragGizmo.origin, factor);
+        } else if (contextMode === 'face' && dragGizmo.faceVerts && dragGizmo.faceVerts.length > 0) {
+          scaleVertices(model, dragGizmo.faceVerts, factor, scaleAxis);
         }
       }
       syncGeometry();
+      return;
+    }
+
+    if (vSnapHeld && contextMode === 'part' && toolMode === 'move' && latestViewProj) {
+      const partSet = new Set(getPartVertexIndices(model, activePartId));
+      const hv = pickVertexFiltered(model, px, py, latestViewProj, rect.width, rect.height, 18, partSet, false);
+      if (hv !== hoveredVert) {
+        hoveredVert = hv;
+        syncGeometry();
+      }
+      return;
+    }
+
+    if (contextMode === 'face' && latestInvViewProj) {
+      const ray = unprojectRay(px, py, rect.width, rect.height, latestInvViewProj);
+      const hf = pickTriangle(model, ray);
+      if (hf !== hoveredFace) {
+        hoveredFace = hf;
+        syncGeometry();
+      }
       return;
     }
 
@@ -1632,6 +2162,16 @@ async function boot() {
       lmbOrbit = false;
       try { canvas.releasePointerCapture(e.pointerId); } catch {}
     }
+    if (e.button === 0 && dragSnap) {
+      const snapped = dragSnap.targetIdx >= 0;
+      const src = dragSnap.sourceIdx;
+      const dst = dragSnap.targetIdx;
+      dragSnap = null;
+      hoveredVert = -1;
+      try { canvas.releasePointerCapture(e.pointerId); } catch {}
+      syncGeometry();
+      setStatus(snapped ? `Snapped v${src} → v${dst} (Ctrl+Z to undo).` : 'Vertex snap cancelled.');
+    }
     if (e.button === 0 && dragGizmo) {
       dragGizmo = null;
       try { canvas.releasePointerCapture(e.pointerId); } catch {}
@@ -1646,6 +2186,26 @@ async function boot() {
     }
   });
 
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyV' && vSnapHeld) {
+      vSnapHeld = false;
+      if (!dragSnap) {
+        hoveredVert = -1;
+        syncGeometry();
+      }
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    if (vSnapHeld) {
+      vSnapHeld = false;
+      if (!dragSnap) {
+        hoveredVert = -1;
+        syncGeometry();
+      }
+    }
+  });
+
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     if (e.altKey && contextMode === 'brush') {
@@ -1657,6 +2217,114 @@ async function boot() {
     }
     cam.dist = Math.max(cam.minDist, Math.min(cam.maxDist, cam.dist * Math.exp(e.deltaY * 0.0012)));
   }, { passive: false });
+
+  // Delete the currently focused part, vertex selection/hover, or brush vertex group without confirmation (undoable).
+  function deleteFocused() {
+    if (contextMode === 'part') {
+      const part = getActivePart();
+      const name = part ? part.name : 'part';
+      cancelMutationPreview(false);
+      pushUndo();
+      deletePart(model, activePartId);
+      activePartId = model.parts[0].id;
+      selectedVerts.clear();
+      hoveredVert = -1;
+      selectedFaces.clear();
+      hoveredFace = -1;
+      const verts = getPartVertexIndices(model, activePartId);
+      brushCenter = verts.length > 0 ? computeCentroid(model, verts) : [0, 0, 0];
+      syncGeometry();
+      if (activeDrawer === 'parts') openDrawer('parts');
+      setStatus(`Deleted part "${name}" (Ctrl+Z to undo).`);
+      return;
+    }
+
+    if (contextMode === 'vertex') {
+      const base = selectedVerts.size > 0
+        ? Array.from(selectedVerts)
+        : (hoveredVert >= 0 ? [hoveredVert] : []);
+      if (base.length === 0) {
+        setStatus('Select or hover a vertex to delete.');
+        return;
+      }
+      const targets = new Set(base);
+      if (xMirror) {
+        for (const vi of base) {
+          const mi = findMirrorVertex(model, vi);
+          if (mi >= 0) targets.add(mi);
+        }
+      }
+      cancelMutationPreview(false);
+      pushUndo();
+      deleteVertices(model, Array.from(targets));
+      selectedVerts.clear();
+      hoveredVert = -1;
+      selectedFaces.clear();
+      hoveredFace = -1;
+      syncGeometry();
+      setStatus(`Deleted ${targets.size} vertex${targets.size === 1 ? '' : 'es'} (Ctrl+Z to undo).`);
+      return;
+    }
+
+    if (contextMode === 'face') {
+      const targetSet = new Set();
+      for (const ti of selectedFaces) {
+        if (ti < 0 || ti >= model.triangles.length) continue;
+        targetSet.add(ti);
+        if (xMirror) {
+          const mt = findMirrorTriangle(model, ti);
+          if (mt >= 0) targetSet.add(mt);
+        }
+      }
+      if (targetSet.size === 0 && hoveredFace >= 0 && hoveredFace < model.triangles.length) {
+        targetSet.add(hoveredFace);
+        if (xMirror) {
+          const mt = findMirrorTriangle(model, hoveredFace);
+          if (mt >= 0) targetSet.add(mt);
+        }
+      }
+      const indices = Array.from(targetSet).sort((a, b) => b - a);
+      if (indices.length === 0) {
+        setStatus('Select or hover a face to delete.');
+        return;
+      }
+      cancelMutationPreview(false);
+      pushUndo();
+      for (const ti of indices) deleteTriangle(model, ti);
+      selectedFaces.clear();
+      hoveredFace = -1;
+      syncGeometry();
+      if (activeDrawer === 'paint') openDrawer('paint');
+      setStatus(`Deleted ${indices.length} face${indices.length === 1 ? '' : 's'} (Ctrl+Z to undo).`);
+      return;
+    }
+
+    if (contextMode === 'brush') {
+      const weights = computeSoftWeights(model, brushCenter, brushRadius, activePartId);
+      const targets = new Set(weights.keys());
+      if (xMirror && Math.abs(brushCenter[0]) > 0.01) {
+        const mCenter = [-brushCenter[0], brushCenter[1], brushCenter[2]];
+        const mWeights = computeSoftWeights(model, mCenter, brushRadius, activePartId);
+        for (const vi of mWeights.keys()) targets.add(vi);
+      }
+      if (targets.size === 0) {
+        setStatus('No vertices inside brush radius.');
+        return;
+      }
+      cancelMutationPreview(false);
+      pushUndo();
+      deleteVertices(model, Array.from(targets));
+      selectedVerts.clear();
+      hoveredVert = -1;
+      selectedFaces.clear();
+      hoveredFace = -1;
+      syncGeometry();
+      setStatus(`Deleted ${targets.size} brush vertex${targets.size === 1 ? '' : 'es'} (Ctrl+Z to undo).`);
+      return;
+    }
+
+    setStatus('Switch to Part, Vert, Brush, or Face mode to delete (use New for a blank model).');
+  }
 
   window.addEventListener('keydown', (e) => {
     // Ctrl+S always saves to polyp_db instead of opening the browser's save-page dialog.
@@ -1722,6 +2390,16 @@ async function boot() {
       else if (!wikiEl.classList.contains('hidden')) toggleWiki(false);
       else if (!radialEl.classList.contains('hidden')) closeRadial();
       else if (activeDrawer) closeDrawer();
+    } else if (e.code === 'Delete' || e.code === 'Backspace') {
+      e.preventDefault();
+      deleteFocused();
+    } else if (e.code === 'KeyV') {
+      if (!vSnapHeld) {
+        vSnapHeld = true;
+        if (contextMode === 'part' && toolMode === 'move') {
+          setStatus('Vertex Snap (hold V): drag a corner of the active part onto another part.');
+        }
+      }
     } else if (e.code === 'KeyX') {
       toggleMirror();
     } else if (e.code === 'KeyQ') {
@@ -1731,6 +2409,7 @@ async function boot() {
     else if (e.code === 'Digit2') setContext('part');
     else if (e.code === 'Digit3') setContext('vertex');
     else if (e.code === 'Digit4') setContext('brush');
+    else if (e.code === 'Digit5') setContext('face');
     else if (e.code === 'KeyG') setTool('move');
     else if (e.code === 'KeyR') setTool('rotate');
     else if (e.code === 'KeyS') setTool('scale');
@@ -1766,6 +2445,7 @@ async function boot() {
     inst[5] = motionPreview === 'attack' ? Math.max(0, Math.sin(t * 5)) : 0;
     inst[6] = motionPreview === 'stagger' ? Math.abs(Math.sin(t * 6)) : 0;
     inst[7] = 0;
+    inst[8] = 1; inst[9] = 1; inst[10] = 1; inst[11] = 1;
 
     renderer.render({
       viewProj: latestViewProj,

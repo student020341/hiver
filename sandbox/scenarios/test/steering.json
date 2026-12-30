@@ -3,7 +3,7 @@
   "scene": "steering",
   "title": "Steering & Clearance Test",
   "status": "playable",
-  "description": "18 Drones funnel through a 2-Hive corridor while a wide moving Hive (Ultralisk stand-in) routes around the outside.",
+  "description": "18 proto Scouts funnel through a 2-Base corridor.",
   "biome": "grassy",
   "disk": { "radius": 5, "terrain": "ground" },
   "overrides": [

@@ -30,8 +30,13 @@ export function createInputController(canvas, handlers = {}) {
 
   const onKeyDown = (e) => {
     if (isTypingTarget(e.target)) return;
+    if (handlers.onRawKey && !e.repeat) {
+      handlers.onRawKey(e.code, e);
+    }
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      keys.add(e.code);
+      if (!handlers.isWorldActive || handlers.isWorldActive()) {
+        keys.add(e.code);
+      }
       if (handlers.onKey && !e.repeat) handlers.onKey(e.code, e);
     }
   };
@@ -138,6 +143,9 @@ export function createInputController(canvas, handlers = {}) {
   return {
     // Return current movement/yaw axes derived from held WASD, Arrow, and Q/E keys.
     getAxes() {
+      if (handlers.isWorldActive && !handlers.isWorldActive()) {
+        return { moveX: 0, moveZ: 0, yaw: 0 };
+      }
       const moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0)
         - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
       const moveZ = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0)

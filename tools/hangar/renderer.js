@@ -2,13 +2,13 @@
 // Shares core/shader.js with polyp and game/ so every placed instance has fully independent
 // motion uniforms (play/pause, crawl, attack, stagger, death flatten, phase, turretAngle).
 
-import { MODEL_WGSL, LINE_WGSL } from '../../core/shader.js';
+import { MODEL_WGSL, LINE_WGSL, INSTANCE_FLOATS } from '../../core/shader.js';
 import { MAX_PARTS, buildRenderGeometry, buildPartBufferData } from '../../core/model.js';
 import { buildHexTerrainGeometry } from '../../core/renderer.js';
 
 const UNIFORM_FLOATS = 28;
 const UNIFORM_BYTES = 256; // WebGPU minUniformBufferOffsetAlignment-safe per-slot stride
-const INST_FLOATS = 8;
+const INST_FLOATS = INSTANCE_FLOATS;
 
 function makeBuffer(device, data, usage) {
   const buf = device.createBuffer({
@@ -168,7 +168,9 @@ export async function createHangarRenderer(canvas, onGpuError = null) {
 
   const hexUniformBuf = device.createBuffer({ size: UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const hexPartBuf = makeBuffer(device, new Float32Array(MAX_PARTS * 8), GPUBufferUsage.STORAGE);
-  const hexInstBuf = makeBuffer(device, new Float32Array(INST_FLOATS), GPUBufferUsage.STORAGE);
+  const hexInstInit = new Float32Array(INST_FLOATS);
+  hexInstInit[8] = 1; hexInstInit[9] = 1; hexInstInit[10] = 1; hexInstInit[11] = 1;
+  const hexInstBuf = makeBuffer(device, hexInstInit, GPUBufferUsage.STORAGE);
   const hexBG = device.createBindGroup({
     layout: modelBGL,
     entries: [
@@ -396,6 +398,11 @@ export async function createHangarRenderer(canvas, onGpuError = null) {
       tmpInst[5] = m.animate ? m.attack : 0;
       tmpInst[6] = m.animate ? m.staggerAmt : 0;
       tmpInst[7] = m.phase;
+      const tint = it.tint;
+      tmpInst[8] = tint ? tint[0] : 1;
+      tmpInst[9] = tint ? tint[1] : 1;
+      tmpInst[10] = tint ? tint[2] : 1;
+      tmpInst[11] = tint ? (tint[3] ?? 1) : 1;
       device.queue.writeBuffer(slot.instBuf, 0, tmpInst);
 
       drawList.push({ slot, mesh });

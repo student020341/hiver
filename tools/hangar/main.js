@@ -9,6 +9,9 @@ import {
   invertMat4,
   unprojectRay,
   projectPoint,
+  cross,
+  dot,
+  sub,
 } from '../../core/math.js';
 import {
   AXIS_VECS,
@@ -38,6 +41,45 @@ import {
   snapshotCamera,
   applyCameraSnapshot,
 } from './timeline.js';
+
+// Raycast a world ray against an instance's transformed mesh triangles; returns closest world t or Infinity.
+// Mirrors core/shader.js Y-rotation + uniform scale + translation so overhead and close-up picks stay exact.
+function hitInstanceMesh(model, ray, it) {
+  if (!model || !model.triangles || model.triangles.length === 0) return Infinity;
+  const c = Math.cos(it.angle);
+  const s = Math.sin(it.angle);
+  const invS = 1 / Math.max(0.05, it.scale);
+  const ox = ray.origin[0] - it.x;
+  const oy = ray.origin[1] - it.y;
+  const oz = ray.origin[2] - it.z;
+  const orig = [(ox * c - oz * s) * invS, oy * invS, (ox * s + oz * c) * invS];
+  const dir = [(ray.dir[0] * c - ray.dir[2] * s) * invS, ray.dir[1] * invS, (ray.dir[0] * s + ray.dir[2] * c) * invS];
+
+  let bestT = Infinity;
+  const eps = 1e-6;
+  for (let i = 0; i < model.triangles.length; i++) {
+    const [a, b, idxC] = model.triangles[i];
+    const v0 = model.vertices[a];
+    const v1 = model.vertices[b];
+    const v2 = model.vertices[idxC];
+    if (!v0 || !v1 || !v2) continue;
+    const e1 = sub(v1, v0);
+    const e2 = sub(v2, v0);
+    const h = cross(dir, e2);
+    const det = dot(e1, h);
+    if (Math.abs(det) < eps) continue;
+    const f = 1 / det;
+    const sv = sub(orig, v0);
+    const u = f * dot(sv, h);
+    if (u < 0 || u > 1) continue;
+    const q = cross(sv, e1);
+    const v = f * dot(dir, q);
+    if (v < 0 || u + v > 1) continue;
+    const t = f * dot(e2, q);
+    if (t > eps && t < bestT) bestT = t;
+  }
+  return bestT;
+}
 
 // Compute a gentle XZ ground radius estimate for selecting an instance by click.
 function estimateRadius(model) {
@@ -669,14 +711,24 @@ async function boot() {
         }
       }
 
-      // Pick nearest instance center in screen space.
+      // Pick nearest hit instance via exact mesh-triangle raycast (with small center fallback for tiny far models).
+      const ray = unprojectRay(px, py, rect.width, rect.height, latestInvViewProj);
       let bestId = -1;
-      let bestD = 42;
+      let bestT = Infinity;
       for (const it of instances) {
-        const p = projectPoint([it.x, it.y + 0.35 * it.scale, it.z], latestViewProj, rect.width, rect.height);
-        if (!p) continue;
-        const d = Math.hypot(p.x - px, p.y - py);
-        if (d < bestD) { bestD = d; bestId = it.id; }
+        const entry = modelCatalog.get(it.modelKey);
+        if (!entry) continue;
+        const t = hitInstanceMesh(entry.model, ray, it);
+        if (t < bestT) { bestT = t; bestId = it.id; }
+      }
+      if (bestId < 0) {
+        let bestD = 20;
+        for (const it of instances) {
+          const p = projectPoint([it.x, it.y + 0.35 * it.scale, it.z], latestViewProj, rect.width, rect.height);
+          if (!p) continue;
+          const d = Math.hypot(p.x - px, p.y - py);
+          if (d < bestD) { bestD = d; bestId = it.id; }
+        }
       }
       if (bestId >= 0) {
         selectedId = bestId;

@@ -1,7 +1,7 @@
 // Unified Hub scene with vertical resource HUD, Drone + Linger recruitment, 2-mission selector,
 // and returning-squad creep-absorption cutscene (Drones, Lingers, and Field Hives).
 
-import { EntityKind, EntityFlag, createWorld, spawnEntity, destroyEntity, packInstancesByKind } from '../../core/ecs.js';
+import { EntityKind, EntityFlag, createWorld, spawnEntity, destroyEntity, packInstancesByKind, INSTANCE_FLOATS } from '../../core/ecs.js';
 import { HEX_RADIUS, hexToWorld } from '../../core/hex.js';
 import { projectPoint } from '../../core/math.js';
 import { expandMapTiles } from '../../core/map.js';
@@ -316,9 +316,9 @@ export async function mountHubScene({ container, map, assets, initialState = nul
   let selectedIds = hiveId >= 0 ? [hiveId] : [];
   let lastMoveMarker = null;
   let toastTimer = 0;
-  let droneInstBuf = new Float32Array(256 * 8);
-  let lingerInstBuf = new Float32Array(128 * 8);
-  let hiveInstBuf = new Float32Array(16 * 8);
+  let droneInstBuf = new Float32Array(256 * INSTANCE_FLOATS);
+  let lingerInstBuf = new Float32Array(128 * INSTANCE_FLOATS);
+  let hiveInstBuf = new Float32Array(16 * INSTANCE_FLOATS);
 
   const camera = createRtsCamera({ target: [0.4, 0, 0], yaw: 0.45, pitch: 0.9, dist: 14, boundsRadius: 8 });
   const stagingZone = map.zones.find((z) => z.kind === 'staging') || null;
@@ -682,9 +682,9 @@ export async function mountHubScene({ container, map, assets, initialState = nul
       }
     }
 
-    if (droneInstBuf.length < world.cap * 8) droneInstBuf = new Float32Array(world.cap * 8);
-    if (lingerInstBuf.length < world.cap * 8) lingerInstBuf = new Float32Array(world.cap * 8);
-    if (hiveInstBuf.length < world.cap * 8) hiveInstBuf = new Float32Array(world.cap * 8);
+    if (droneInstBuf.length < world.cap * INSTANCE_FLOATS) droneInstBuf = new Float32Array(world.cap * INSTANCE_FLOATS);
+    if (lingerInstBuf.length < world.cap * INSTANCE_FLOATS) lingerInstBuf = new Float32Array(world.cap * INSTANCE_FLOATS);
+    if (hiveInstBuf.length < world.cap * INSTANCE_FLOATS) hiveInstBuf = new Float32Array(world.cap * INSTANCE_FLOATS);
 
     const droneCount = packInstancesByKind(world, EntityKind.DRONE, droneInstBuf);
     const lingerCount = packInstancesByKind(world, EntityKind.LINGER, lingerInstBuf);

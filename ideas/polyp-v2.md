@@ -22,6 +22,8 @@ Keep what already works (part hierarchy, pivots, procedural animation/motion ope
    - Single **Move (`G`)**, **Rotate (`R`)**, and **Scale (`S`)** actions operating on the active **Selection Context** (`Model` | `Part` | `Vertex` | `Brush`) instead of duplicated per-mode control banks.
    - Standard, predictable 3-axis gizmo handles for everyday transforms.
 5. **One-button radial context menu** + **Floor `+Z` nose arrow** so orientation is always unmistakable.
+6. **Future — Guided Relative Placement Wizard** (for modular mechanical/vehicle builds):
+   - Sequenced 4-step flow: pick **Part A** → pick **Part B** → choose **Pivot / Centroid** anchor → pick **Axis / Side** direction to seat Part A flush outside Part B (with optional gap/inset clearance so joints don't z-fight).
 
 ## Open Questions
 - Store mutation stacks **destructively** (bake directly into `vertices`/`triangles` on apply — simplest, zero runtime change!) vs. **non-destructively** (save modifier params on the part so they can be tweaked later)?

@@ -2,7 +2,7 @@
 // Combines Tier 1 steering, Hive Root/Uproot/Morph/Revert/Absorb, multi-resource { crystal, meat } bags,
 // combat w/ 20% threshold flashes, ground health-arc rings, and smooth 8-step Deer tip-over carcasses.
 
-import { EntityKind, EntityFlag, EntityState, createWorld, attachSparseSet, spawnEntity, destroyEntity, packInstancesByKind } from '../../core/ecs.js';
+import { EntityKind, EntityFlag, EntityState, createWorld, attachSparseSet, spawnEntity, destroyEntity, packInstancesByKind, INSTANCE_FLOATS } from '../../core/ecs.js';
 import { HEX_RADIUS, hexToWorld } from '../../core/hex.js';
 import { expandMapTiles } from '../../core/map.js';
 import { normalizeModel } from '../../core/model.js';
@@ -374,13 +374,13 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
   const repathSeed = new Map();
 
   const bufs = {
-    [EntityKind.DRONE]: new Float32Array(256 * 8),
-    [EntityKind.LINGER]: new Float32Array(128 * 8),
-    [EntityKind.HIVE]: new Float32Array(64 * 8),
-    [EntityKind.CRYSTAL]: new Float32Array(64 * 8),
-    [EntityKind.DEER]: new Float32Array(32 * 8),
+    [EntityKind.DRONE]: new Float32Array(256 * INSTANCE_FLOATS),
+    [EntityKind.LINGER]: new Float32Array(128 * INSTANCE_FLOATS),
+    [EntityKind.HIVE]: new Float32Array(64 * INSTANCE_FLOATS),
+    [EntityKind.CRYSTAL]: new Float32Array(64 * INSTANCE_FLOATS),
+    [EntityKind.DEER]: new Float32Array(32 * INSTANCE_FLOATS),
   };
-  for (const key of DEER_FALL_KEYS) bufs[key] = new Float32Array(32 * 8);
+  for (const key of DEER_FALL_KEYS) bufs[key] = new Float32Array(32 * INSTANCE_FLOATS);
 
   const camera = createRtsCamera({ target: [0, 0, 0], yaw: 0.4, pitch: 0.9, dist: 15.5, boundsRadius: 10 });
   const extractZone = map.zones.find((z) => z.kind === 'extract') || null;
@@ -1247,7 +1247,7 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
 
     const batches = [];
     for (const kind of [EntityKind.CRYSTAL, EntityKind.HIVE, EntityKind.LINGER, EntityKind.DRONE]) {
-      if (bufs[kind].length < world.cap * 8) bufs[kind] = new Float32Array(world.cap * 8);
+      if (bufs[kind].length < world.cap * INSTANCE_FLOATS) bufs[kind] = new Float32Array(world.cap * INSTANCE_FLOATS);
       const count = packInstancesByKind(world, kind, bufs[kind]);
       if (count > 0) batches.push({ kind, data: bufs[kind], count });
     }
@@ -1266,10 +1266,11 @@ export async function mountMissionScene({ container, map, assets, initialSquad =
           targetBuf = bufs[DEER_FALL_KEYS[step]];
           idx = fallCounts[step]++;
         } else { targetBuf = bufs[DEER_CARCASS_KEY]; idx = fallCounts[DEER_FALL_STEPS - 1]++; }
-        const o = idx * 8;
+        const o = idx * INSTANCE_FLOATS;
         targetBuf[o] = world.x[i]; targetBuf[o + 1] = world.y[i]; targetBuf[o + 2] = world.z[i];
         targetBuf[o + 3] = world.angle[i]; targetBuf[o + 4] = world.moveAmt[i]; targetBuf[o + 5] = world.atkAmt[i];
         targetBuf[o + 6] = world.hurtAmt[i]; targetBuf[o + 7] = world.phase[i];
+        targetBuf[o + 8] = 1; targetBuf[o + 9] = 1; targetBuf[o + 10] = 1; targetBuf[o + 11] = 1;
       }
       if (liveDeerN > 0) batches.push({ kind: EntityKind.DEER, data: bufs[EntityKind.DEER], count: liveDeerN });
       for (let s = 0; s < DEER_FALL_STEPS; s++) {

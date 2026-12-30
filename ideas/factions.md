@@ -2,32 +2,39 @@
 
 Moving away from direct StarCraft archetypes toward three distinct mind/body philosophies, silhouettes, and economies.
 
-## Triad at a Glance
+## Roster at a Glance
 
-| Faction | Mind Model | Silhouette & Visual Feel | Unique Material | Macro Style |
+| Faction (Short) | Mind Model | Silhouette & Visual Feel | Unique Material | Macro Style |
 | :--- | :--- | :--- | :--- | :--- |
-| **Terrophage** | Hive mind of **many organisms** (living plague) | Plant/fungal footholds blooming into fleshy monsters | **Meat** | Floods across the map fastest; creep network; re-absorption (live/dead TBD vs. Monolith) |
-| **Humans** *(name TBD — celebrate individuality)* | **Individuals** | Boxy, industrial armor, rigs & vehicles | **Metals** (wider variety) | **Industry & engineering:** graduates from workers to Factorio-style mining ops; fortifications & transports; ironically the most adaptable |
-| **Monolith** | **One mind, many bodies** (AI / cosmic horror) | Liquid metal / chrome mercury puddles & shifting forms | **Smart Mass** (consumes non-life) | Elite role; scout puddle eats crystal to grow mass, splits/recombines, and morphs into heavier forms |
+| **Terrophage** (`phage`) | Hive mind of **many organisms** (living plague) | Plant/fungal footholds blooming into fleshy monsters | **Meat** | Wants to **become the map**: floods fastest via creep network; consumes life & re-absorbs |
+| **The Rigs** (`rig`) | **Individuals** reporting to **The Firm** | Boxy, industrial armor, rigs, cranes & vehicles | **Metals** (wider variety) | Wants to **mine the map**: permanent sites, Factorio-style logistics, defenses & transport vehicles |
+| **Monolith** (`mono`) | **One mind, many bodies** (AI / cosmic horror) | Liquid metal / chrome nanobot pools & shifting forms | **Smart Mass** (consumes non-life) | Wants to **empty the map and leave**: nomadic pools, zero factories, mind-level upgrades |
+| **The Prototypes** (`proto`) | Tutorial / greybox testbed | Simple color-coded geometric shapes | *(shared baseline)* | Clean onboarding faction (potential scrappy 4th faction later) |
 
-> **Development bridge — Tutorial / Greybox Faction:** Before implementing radical faction asymmetry, author simple color-coded shapes representing a stripped-down baseline faction (enemy = tinted version) to lock down shared controls, ECS tuning, map transitions, tip rework, hauling, and RimWorld zoning.
-
-## Terrophage
-- Plant/insectoid ecology rather than pure sci-fi bugs: creeping roots and veins double as territory/economy connectors, and new unlocks/structures bloom like flowers.
+## Terrophage (`phage`)
+- Plant/insectoid ecology rather than pure sci-fi bugs: living terrain (rename "creep" later — TBD) doubles as territory/economy connectors, and new unlocks/structures bloom like flowers.
 - Collects **meat** as its signature organic salvage.
-- Fast propagation, swarm volume, living mobile buildings.
+- Fast propagation, swarm volume, living structures with per-building spread (`creep_radius`).
+- **Open terrain-storage & spreading questions:**
+  - Explore making the connected living terrain act as **unified material storage**, acting as **one collective fungal mind** rather than independent hives. If severed by an enemy, candidate behaviors to explore (TBD): proportional split vs. gradual decay of cut-off segments vs. severed colonies turning feral/hostile NPCs (re-conquerable) vs. bursting into scouts trying to scatter/reconnect.
+  - Relocation trade-off: maybe buildings cannot revert cleanly, or moving leaves a fragile stalk/flower behind that holds territory until destroyed.
+  - **Battlefield cleanup & "Growth":** Corpses resting on living terrain absorb into it automatically — sprout cheap/weak wide-radius buildings over battlefields to swallow salvage, then either haul out (mobile base / heavy transport, name TBD) or link back to the main network via a **Growth** ability that sprouts cheap/free weak edge flowers outward to bridge bases.
 
-## Humans
-- Individual actors with higher per-unit investment.
-- Boxy, grounded industrial silhouettes designed to read cleanly against Terrophage organic shapes and Monolith chrome.
-- Expands through **defensive fortifications** rather than rapid unit flood; dedicated transport vehicles move buildings.
+## The Rigs (`rig`)
+- Independent humans defined by the hardware they surround themselves with — boxy, grounded industrial silhouettes that read cleanly against `phage` organics and `mono` chrome.
+- **Worker / Boss dynamic:** Field crews operate permanent installations, haul logistics, and fight cosmic horrors over crystals while answering to **The Firm** (distant executive/owner entity — deadpan, blue-collar sci-fi humor rather than preachy messaging).
+- Expands through **defensive fortifications** and escalating industry (graduating from hand-mining to Factorio-style operations).
+- **Relocation fantasy:** Intentionally slower/clunkier to relocate early than `mono` or `phage` — driven by logistics buildings and specialized transport vehicles. Late-game payoff: copy/relocate whole building clusters (either pack/break down for vehicle transport, or load/lift intact structures to a new site).
 - Collects a **wider variety of metals** as faction-specific salvage.
 
-## Monolith ("One and Many")
-- Single AI / cosmic-horror consciousness inhabiting variable pools of liquid metal.
-- **Mass-as-everything:** Scout unit is a silver puddle of mercury. Melting down crystals/materials increases mass.
-- **Split & recombine:** Bodies can split into smaller units (scouts) or fuse into heavier forms requiring more mass — and separate bodies can recombine on the fly.
-- **Hub concept:** Home base is a pool of smart mass / data warehouse rather than a traditional factory cluster.
+## Monolith (`mono` — "The Endless Form")
+- Single AI / cosmic-horror consciousness communicating across its bodies via some sci-fi wave link.
+- **Unit terminology:** Call its units **"forms"** or **"shapes"** rather than traditional units.
+- **Nomadic logistics:** All parts move (or morph into moving forms; TBD whether *every* form is mobile). No permanent home base or factories — all tech upgrades improve the **mind**, enabling any pool anywhere to morph into unlocked shapes on the spot.
+- **Nanobot pools & density bounds:** Variable pools of living liquid metal with a **minimum viable concentration** (below which a fragment isn't a viable unit) and a **maximum size** (above which nanobot density degrades into noise).
+- **No permanent home base or factories:** Everything moves. All tech upgrades improve the **mind**, enabling any pool anywhere to morph into unlocked shapes on the spot.
+- **Nomadic satellite banks:** Satellite pools safeguard stored mass or roam separately to consume non-life resources while scout/strike pools probe enemies.
+- **Split & recombine:** Pools devour crystals/materials to gain mass, split into scouts, or fuse into heavier forms dynamically.
 - **Distinct material & evacuation style:** Converts gathered materials into mass; evac/return presentation should reflect fluid absorption/condensing rather than crawling organisms or dropships.
 
 ### Open Balance & Design Questions

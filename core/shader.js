@@ -1,4 +1,6 @@
 // Shared WGSL shader for opaque/translucent instanced models with rigid part motion operators.
+export const INSTANCE_FLOATS = 12;
+
 export const MODEL_WGSL = /* wgsl */`
   struct Uniforms {
     viewProj: mat4x4<f32>,
@@ -17,6 +19,8 @@ export const MODEL_WGSL = /* wgsl */`
     angle: f32,
     // x: speed (0..1), y: attackTimer, z: staggerTimer, w: phaseOffset
     anim: vec4<f32>,
+    // RGBA color modulation multiplier (default 1,1,1,1) for faction tints, drops, and status fades
+    tint: vec4<f32>,
   };
 
   // Generic per-part motion operator descriptor (32 bytes/part).
@@ -155,7 +159,7 @@ export const MODEL_WGSL = /* wgsl */`
 
     var out: VOut;
     out.clipPos = uni.viewProj * vec4<f32>(worldPos, 1.0);
-    out.color = in.color;
+    out.color = in.color * inst.tint;
     out.worldPos = worldPos;
     out.flash = activeStagger;
     out.emissive = in.emissive;

@@ -1,8 +1,8 @@
-import { MODEL_WGSL, LINE_WGSL, MARKER_WGSL } from '../../core/shader.js';
+import { MODEL_WGSL, LINE_WGSL, MARKER_WGSL, INSTANCE_FLOATS } from '../../core/shader.js';
 import { MAX_PARTS, buildRenderGeometry, buildPartBufferData, buildReferenceGeometry } from '../../core/model.js';
 
 const MAX_INSTANCES = 4000;
-const FLOATS_PER_INSTANCE = 8;
+const FLOATS_PER_INSTANCE = INSTANCE_FLOATS;
 const UNIFORM_FLOATS = 28; // mat4(16) + vec4(4) + motionA(4) + motionB(4)
 
 // Manage WebGPU device, pipelines, GPU buffers, and multi-pass frame drawing.
@@ -171,6 +171,13 @@ export async function createRenderer(canvas, onGpuError = null) {
   const uniformData = new Float32Array(UNIFORM_FLOATS);
 
   const instanceData = new Float32Array(MAX_INSTANCES * FLOATS_PER_INSTANCE);
+  for (let i = 0; i < MAX_INSTANCES; i++) {
+    const base = i * FLOATS_PER_INSTANCE;
+    instanceData[base + 8] = 1;
+    instanceData[base + 9] = 1;
+    instanceData[base + 10] = 1;
+    instanceData[base + 11] = 1;
+  }
   const instanceBuffer = device.createBuffer({
     size: instanceData.byteLength,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,

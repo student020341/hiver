@@ -13,11 +13,12 @@
   <!-- Minimal top-left strip: unified context + transform tool -->
   <header class="bar bar-left">
     <a href="../../" class="brand-link" title="Back to hiver index">hiver</a>
-    <div class="seg" id="ctx-buttons" title="Transform context (1-4)">
+    <div class="seg" id="ctx-buttons" title="Transform context (1-5)">
       <button type="button" data-ctx="model">Model <kbd>1</kbd></button>
       <button type="button" data-ctx="part" class="active">Part <kbd>2</kbd></button>
       <button type="button" data-ctx="vertex">Vert <kbd>3</kbd></button>
       <button type="button" data-ctx="brush">Brush <kbd>4</kbd></button>
+      <button type="button" data-ctx="face">Face <kbd>5</kbd></button>
     </div>
     <div class="seg" id="tool-buttons" title="Unified transform (G / R / S)">
       <button type="button" data-tool="move" class="active">Move <kbd>G</kbd></button>
@@ -33,6 +34,7 @@
     <input id="model-name" type="text" value="untitled" aria-label="Model name" />
     <button id="btn-undo" type="button" disabled title="Undo (Ctrl+Z)">Undo</button>
     <button id="btn-redo" type="button" disabled title="Redo (Ctrl+Y)">Redo</button>
+    <button id="btn-new" type="button" title="Create a blank untitled model">New</button>
     <button id="btn-import" type="button">Import</button>
     <button id="btn-export" type="button" class="primary">Export</button>
     <button id="btn-wiki" type="button" title="Reference Wiki (?)">Wiki <kbd>?</kbd></button>

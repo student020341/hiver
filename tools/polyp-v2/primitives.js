@@ -181,7 +181,7 @@ export function makePuddle(sides = 14, radius = 0.58, height = 0.14, baseY = 0.0
 }
 
 export const PRIMITIVE_SPECS = [
-  { id: 'box', label: 'Box', create: () => makeBox(0.7, 0.6, 0.7, 0.0, 2) },
+  { id: 'box', label: 'Box', create: () => makeBox(0.7, 0.6, 0.7, 0.0, 1) },
   { id: 'cylinder', label: 'Cylinder', create: () => makeCylinder(10, 0.36, 0.8, 3, 0.0) },
   { id: 'cone', label: 'Cone', create: () => makeCone(10, 0.44, 0.9, 3, 0.0) },
   { id: 'sphere', label: 'Sphere', create: () => makeSphere(0.46, 1, 0.02) },

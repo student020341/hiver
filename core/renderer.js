@@ -1,12 +1,12 @@
 // Lean WebGPU instanced world renderer for hex terrain, polyp asset meshes, and ground line overlays.
 // Shares core/shader.js with polyp while skipping editor gizmos, wireframes, and reference overlays.
 
-import { MODEL_WGSL, LINE_WGSL } from './shader.js';
+import { MODEL_WGSL, LINE_WGSL, INSTANCE_FLOATS } from './shader.js';
 import { MAX_PARTS, buildRenderGeometry, buildPartBufferData } from './model.js';
 import { HEX_RADIUS, hexToWorld } from './hex.js';
 
 const UNIFORM_FLOATS = 28;
-const FLOATS_PER_INSTANCE = 8;
+const FLOATS_PER_INSTANCE = INSTANCE_FLOATS;
 
 const TERRAIN_COLORS = Object.freeze({
   ground: [0.24, 0.34, 0.21, 1.0],
@@ -269,7 +269,7 @@ export async function createWorldRenderer(canvas, onGpuError = null) {
   const terrainUniformBuf = device.createBuffer({ size: UNIFORM_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const terrainInstBuf = device.createBuffer({ size: FLOATS_PER_INSTANCE * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const terrainPartBuf = device.createBuffer({ size: MAX_PARTS * 8 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  device.queue.writeBuffer(terrainInstBuf, 0, new Float32Array([0, 0, 0, 0, 0, 0, 0, 0]));
+  device.queue.writeBuffer(terrainInstBuf, 0, new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1]));
   device.queue.writeBuffer(terrainPartBuf, 0, new Float32Array(MAX_PARTS * 8));
 
   const terrainBindGroup = device.createBindGroup({
