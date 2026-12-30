@@ -1,0 +1,20 @@
+# ADR 0002 — Autonomy, Priorities & Brain Queue
+
+- **Date:** 2026-12-29
+- **Status:** Accepted (design locked; implementation queued for `proto/logistics`)
+
+## Context
+As armies grow past small demos, polling every unit every frame or running rigid RTS loops breaks both performance and player control. At the same time, factions diverge sharply (`proto`/`rig` use logistics hauling, `phage` adapts terrain storage, `mono` skips hauling).
+
+## Decisions
+1. **Event-driven decision queue (`core/brain-queue.js`).** Only decisions enter the queue — never continuous steering, separation, mining ticks, or animations. Two priority lanes per faction (`high` and `background`) with **spare-capacity rollover** (unused `high` budget feeds `background` that frame), jittered retry when full, and a small `background` starvation floor.
+2. **Autonomous default + RimWorld draft.** Units start `AUTONOMOUS`; direct player orders or draft actions switch them to `DRAFT` until explicitly freed (optional auto-undraft timer deferred).
+3. **Marks over persistent haul zones.** Box-drag / select marks valid items/nodes as gather/haul targets. Autonomous units use *ask-after-delivery* (`4,000` workers on a 6s loop ≈ `11` req/frame at 60 FPS). Midpoint **relay zones** wait for a post-v1 slice.
+4. **Uniform persisted per-unit-type priorities.** No separate global fallback list. Every unit type starts with `['combat', 'haul', 'gather']` (all ON) and persists player edits across sessions. Future specificity overrides (`local/group`) layer cleanly on top.
+5. **Priority updates & partial cargo:** Soft `priorityEpoch` by default + explicit **`Apply Now`** button. On undraft/re-eval with partial cargo: `Haul > Gather` deposits first; `Gather > Haul` tops off if bag has room.
+6. **Combat marks vs. self-defense:** Distinct combat-zone / attack-marks pull autonomous units with `Combat: ON` (ejecting cargo as loose drops). Self-defense when attacked keeps cargo if `Combat: ON`, or ignores the attacker if `Combat: OFF`.
+7. **Base reservations ("call down, signal up"):** Deposit targets track `stored` + `incomingReserved`; brain redirects excess en-route haulers via `high` lane. Claims release immediately on death, draft, or redirect.
+
+## Consequences
+- Factions compose shared modules instead of duplicating engines (`proto` & `rig` full pipeline; `phage` swaps deposit policy; `mono` skips hauling).
+- Zero stale orphaned marks and zero dogpiling on nearly full bases.
