@@ -26,6 +26,7 @@ Moving away from direct StarCraft archetypes toward three distinct mind/body phi
 - Expands through **defensive fortifications** and escalating industry (graduating from hand-mining to Factorio-style operations).
 - **Relocation fantasy:** Intentionally slower/clunkier to relocate early than `mono` or `phage` — driven by logistics buildings and specialized transport vehicles. Late-game payoff: copy/relocate whole building clusters (either pack/break down for vehicle transport, or load/lift intact structures to a new site).
 - Collects a **wider variety of metals** as faction-specific salvage.
+- **Economy twist (explore):** Instead of building directly out of raw local crystal, `rig` crews may **haul crystal to sell to The Firm** for cash/credits — then buy scrap metal, prefabs, upgrades, or **mercenaries** (or keep direct crystal-to-metal exchange as an option). Ties the corporate lore straight into gameplay and contrasts sharply with `phage` biomass and `mono` mass.
 
 ## Monolith (`mono` — "The Endless Form")
 - Single AI / cosmic-horror consciousness communicating across its bodies via some sci-fi wave link.

@@ -7,12 +7,11 @@ Zero-dependency WebGPU colony RTS / extraction prototype built with plain static
   - `tools/polyp-v2/` — mutation modeler with `Model / Part / Vert / Brush / Face` (`1-5`), `Shift+Click` face multi-select, `Delete`/`Backspace` (no confirm, undoable), `V` vertex snapping, `New` button, `Box` at 12 tris, and `Transform (T)` drawer with flush stacking.
   - `tools/hangar/` — staging & clip recorder with exact mesh-triangle raycast picking (`hitInstanceMesh`).
   - `sandbox/` — trimmed to `test/steering` running `assets/proto/scout.json` and `assets/proto/base.json` (snug hexes, 2 static bases, 18 mobile scouts).
-  - `core/` — added `input-router.js` (mode stack gatekeeper), `control-groups.js` (`Ctrl+1-9`, `1-9`, 2× center), and per-instance RGBA `tint` (`INSTANCE_FLOATS = 12`) across all renderers and scenes.
-  - Design stubs aligned & documented in `core/brain-queue.js` and `core/zones.js`.
+  - `core/` — added `input-router.js` (mode stack gatekeeper), `control-groups.js` (`Ctrl+1-9`, `1-9`, 2× center), `brain-queue.js` (2-lane + next-frame overage + rollover + lane-specific jitter), `zones.js` (autonomous/draft, marks, persisted per-unit-type priorities, deposit reservations), and per-instance RGBA `tint` (`INSTANCE_FLOATS = 12`) across all renderers and scenes.
 - **Assets on disk:**
   - New structure: `assets/proto/scout.json`, `assets/proto/base.json`, `assets/world/loose.json` (white 1×1×1 box, target `0.1` scale).
   - Legacy demo assets kept intact at `assets/*.json` so `game/` stays playable.
-- **Immediate next slice:** Build `core/brain-queue.js` + `core/zones.js` + Node tests, then mount the **`proto/logistics`** sandbox (using `proto/scout`, `proto/base`, and tinted `world/loose.json` — optional `world/crystal.json` can drop in anytime).
+- **Immediate next slice:** Mount the **`proto/logistics`** sandbox using the already-implemented & Node-tested `core/brain-queue.js` + `core/zones.js` with `proto/scout`, `proto/base`, and tinted `world/loose.json` (optional `world/crystal.json` can drop in anytime).
 
 ## Navigation
 - [roadmap.md](./roadmap.md) — Three-horizon roadmap (**Now**, **Near-Term**, **Long-Term**) and the 6-step Sandbox Ladder.

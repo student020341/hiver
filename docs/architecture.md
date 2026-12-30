@@ -18,8 +18,8 @@ Zero dependencies, static native ES modules, no build step. Simulation and math 
 | `unlocks.js` | Yes | Pure trigger/unlock/highlight/wiki progression engine (`exportState` / `importState`). |
 | `input-router.js` | Yes | Mode stack gatekeeper (`world`, `menu`, `wiki`, future `war-board`); stops overlay key fallthrough to world controls. |
 | `control-groups.js` | Yes | Slots `1-9` with dead-entity pruning, merge, centroid lookup, and double-tap tracker. |
-| `brain-queue.js` | Yes | *(Design stub)* Per-faction 2-lane decision queue with spare-capacity rollover and jittered retry. |
-| `zones.js` | Yes | *(Design stub)* Autonomous vs. draft state, gather/haul marks, persisted per-unit-type priority cards, deposit reservations. |
+| `brain-queue.js` | Yes | Per-faction 2-lane decision queue with next-frame overage carry-over, spare-capacity rollover, `bgFloor`, and lane-specific jittered retry (`0.15-0.4s` high / `1.0-2.0s` bg). |
+| `zones.js` | Yes | Autonomous vs. draft state, gather/haul/combat marks, persisted per-unit-type priority cards (`priorityEpoch`), partial-cargo rule, and `stored` + `incomingReserved` deposit reservations (furthest-first redirect). |
 | `shader.js` | WGSL | Shared `MODEL_WGSL`, `LINE_WGSL`, `MARKER_WGSL`; exports `INSTANCE_FLOATS = 12`. |
 | `renderer.js` | GPU | WebGPU instanced world renderer (hex terrain, scaled model meshes, line/health-arc overlays). |
 | `input.js` | DOM | Browser listener wrapper; supports `rightClickOnDown`, `onRawKey` (for modifiers like `Ctrl+1-9`), and `isWorldActive` (freezes camera axes while menus are open). |
@@ -41,10 +41,10 @@ struct Instance {
 - `out.color = in.color * inst.tint` (channel-wise multiply; identical to Godot `modulate`). White base meshes take any tint cleanly; colored meshes use pastel tints to preserve original hues, or a future `mix()` blend for solid washes (e.g. fading any unit to purple before absorption).
 - `Part` and `Marker` GPU structs remain 8 floats (32 bytes) each.
 
-## Autonomous Brain & Logistics Contract (Stubbed in `brain-queue.js` & `zones.js`)
+## Autonomous Brain & Logistics Contract (`brain-queue.js` & `zones.js`)
 - **Decisions only, never continuous physics:** Steering, separation, attack cooldowns, mining ticks, and animation remain in flat ECS loops.
 - **Event-driven ask-after-delivery:** Autonomous workers request work when idle or right after delivering (`4,000` workers on a 6s loop ≈ `11` requests/frame at 60 FPS).
-- **2-lane per-faction queue:** `high` (player actions, target died, danger/flee, base-full redirects) and `background` (idle job selection, gather/haul routing). Unused `high` frame budget rolls straight into `background`, with a small background floor to prevent starvation.
+- **2-lane per-faction queue + overage:** `high` (player actions, target died, danger/flee, base-full redirects) and `background` (idle job selection, gather/haul routing). Requests past `maxQueued` spill into a bounded **next-frame overage buffer** drained first on the following frame; beyond that, callers receive lane-specific jitter (`high`: `0.15-0.4s`, `background`: `1.0-2.0s`). Unused `high` budget rolls into `background`, with a `bgFloor` guarantee against starvation.
 - **Draft vs. Auto:** Units default to `AUTONOMOUS`. Any direct player order or draft action switches them to `DRAFT` (RimWorld style: stays drafted until explicitly freed).
 - **Priority cards:** Draggable ordered list **per unit type** (no separate global fallback list). Uniform starting default: `['combat', 'haul', 'gather']` (all ON). Persisted across sessions. Future specificity layers: `local/group override -> unit-type order`.
 - **Apply modes:** Soft `priorityEpoch` by default (adopt on finishing current step) + explicit **`Apply Now`** button (optional auto-interrupt setting).

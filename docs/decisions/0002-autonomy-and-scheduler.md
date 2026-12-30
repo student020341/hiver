@@ -1,13 +1,13 @@
 # ADR 0002 — Autonomy, Priorities & Brain Queue
 
 - **Date:** 2026-12-29
-- **Status:** Accepted (design locked; implementation queued for `proto/logistics`)
+- **Status:** Accepted & implemented in `core/brain-queue.js` + `core/zones.js` (scene wiring queued for `proto/logistics`)
 
 ## Context
 As armies grow past small demos, polling every unit every frame or running rigid RTS loops breaks both performance and player control. At the same time, factions diverge sharply (`proto`/`rig` use logistics hauling, `phage` adapts terrain storage, `mono` skips hauling).
 
 ## Decisions
-1. **Event-driven decision queue (`core/brain-queue.js`).** Only decisions enter the queue — never continuous steering, separation, mining ticks, or animations. Two priority lanes per faction (`high` and `background`) with **spare-capacity rollover** (unused `high` budget feeds `background` that frame), jittered retry when full, and a small `background` starvation floor.
+1. **Event-driven decision queue (`core/brain-queue.js`).** Only decisions enter the queue — never continuous steering, separation, mining ticks, or animations. Two priority lanes per faction (`high` and `background`) with a bounded **next-frame overage buffer** (drains first next frame before rejecting), **spare-capacity rollover** (unused `high` budget feeds `background` that frame), a `bgFloor` starvation guard, and lane-specific jitter (`0.15-0.4s` high / `1.0-2.0s` background).
 2. **Autonomous default + RimWorld draft.** Units start `AUTONOMOUS`; direct player orders or draft actions switch them to `DRAFT` until explicitly freed (optional auto-undraft timer deferred).
 3. **Marks over persistent haul zones.** Box-drag / select marks valid items/nodes as gather/haul targets. Autonomous units use *ask-after-delivery* (`4,000` workers on a 6s loop ≈ `11` req/frame at 60 FPS). Midpoint **relay zones** wait for a post-v1 slice.
 4. **Uniform persisted per-unit-type priorities.** No separate global fallback list. Every unit type starts with `['combat', 'haul', 'gather']` (all ON) and persists player edits across sessions. Future specificity overrides (`local/group`) layer cleanly on top.

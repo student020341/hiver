@@ -6,10 +6,10 @@ See [ideas/factions.md](../ideas/factions.md) for faction identity and lore.
 ---
 
 ## 1. Now (Next Session)
-Build the **`proto/logistics`** foundation (no new models strictly required — `world/crystal.json` is optional):
-1. Implement pure **`core/brain-queue.js`** + Node test (2-lane rollover queue, jittered retry, background floor guard).
-2. Implement pure **`core/zones.js`** + Node test (autonomous vs. draft, gather/haul marks, persisted per-unit-type `['combat', 'haul', 'gather']` cards + `priorityEpoch` + `Apply Now`, `stored` + `incomingReserved` base redirects, immediate reservation release on death/draft/redirect).
-3. Mount **`sandbox/scenarios/proto/logistics.json`** using `assets/proto/scout.json`, `assets/proto/base.json`, and tinted `assets/world/loose.json` (blue = crystal, orange-brown = meat) + minimal `Tab` priority drawer.
+Mount the **`proto/logistics`** sandbox (pure core modules are already implemented and Node-tested):
+- [x] Pure **`core/brain-queue.js`** + `tests/brain-queue.test.mjs` (2-lane rollover, next-frame overage carry-over, `bgFloor`, jittered retry: `0.15-0.4s` high / `1.0-2.0s` background).
+- [x] Pure **`core/zones.js`** + `tests/zones.test.mjs` (autonomous vs. draft, gather/haul/combat marks, persisted per-unit-type `['combat', 'haul', 'gather']` cards + `priorityEpoch`, partial-cargo rule, `stored` + `incomingReserved` furthest-first redirects).
+- [ ] Mount **`sandbox/scenarios/proto/logistics.json`** using `assets/proto/scout.json`, `assets/proto/base.json`, and tinted `assets/world/loose.json` (blue = crystal, orange-brown = meat) + minimal `Tab` priority drawer (`Apply Now` button).
 
 ---
 
