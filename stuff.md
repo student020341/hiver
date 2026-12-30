@@ -6,10 +6,24 @@
 > - [ideas/balance-sims.md](./ideas/balance-sims.md) — Headless combat & propagation balance simulations
 
 ## Current Priority Order (Post-Demo `v0.2.1`)
-1. **Polyp v2 — Simplified Mutation Modeler (`tools/polyp-v2/`):** Unified Transform (`G`/`R`/`S` over `Model` / `Part` / `Vertex` / `Brush` context), expanded primitives (`Box`, `Cylinder`, `Cone`, `Sphere`, `Spire`, `Diamond`), Subdivide, Math Surface Disturb (noise, spikes, ripple, bulge), Cube→Cylinder roundness, Twist/Spiral, Sphere Soft-Grab Brush, Decimate, `+Z` nose arrow, and one-button radial menu.
-2. **Greybox Tutorial Faction + Shared Core:** Author simple color-coded shapes (enemy = tinted) to finish shared controls, ECS tuning, map transitions, tip-count rework, hauling, and basic RimWorld zoning before diverging factions.
-3. **Asymmetric Faction Rollout & Bigger Encounters:** Build out **Terrophage** (plague/creep/meat), **Humans** (Factorio-style industry/fortifications/metals), and **Monolith** (liquid-metal mass/split/recombine) — plus multi-minute missions.
+1. **Polyp v2 — Simplified Mutation Modeler (`tools/polyp-v2/`):** Unified Transform (`G`/`R`/`S` over `Model` / `Part` / `Vertex` / `Brush` / `Face` context), expanded primitives, mutations, `V` vertex snap, `Transform (T)` drawer, and one-button radial menu. *(Complete for now!)*
+2. **`proto` Core Sandbox Ladder** (see below) — finish shared controls, ECS tuning, logistics, combat/decay, session persistence, and scale before rolling out faction asymmetry.
+3. **Asymmetric Faction Rollout & Bigger Encounters:** **Terrophage (`phage`)**, **The Rigs (`rig`, answering to The Firm)**, and **Monolith (`mono`, "The Endless Form")** — see [ideas/factions.md](./ideas/factions.md). *(Add lightweight Scale Ratios export to `hangar` when faction units start.)*
 4. **Headless Balance Sims:** Fast-forward Node simulations on pure `core/` comparing faction matchups, upgrades, and propagation speeds.
+
+## Sandbox Scenario Ladder (Active Mini Roadmap)
+Asset layout: `assets/<faction>/<unit>.json` for faction assets; `assets/world/<item>.json` for neutral shared props/drops.
+
+| # | Sandbox | Status | Models Needed | Shared Systems Proved |
+| :--- | :--- | :--- | :--- | :--- |
+| **1** | `test/steering` (`proto/steering`) | **Done** | `proto/scout.json`, `proto/base.json` | Snug hex grid, clearance BFS, soft separation, `core/input-router.js` mode gatekeeper, `core/control-groups.js` (`Ctrl+1-9`, `1-9`, 2x center). |
+| **2** | `proto/logistics` | **Next** | `world/loose.json` *(exists)*, `world/crystal.json` *(optional — can start w/ tinted `loose.json`)* | Per-instance `tint` modulation, `core/brain-queue.js` (2-lane + rollover + jitter), `core/zones.js` (autonomous vs. draft, gather/haul marks, persisted per-unit-type `['combat','haul','gather']` cards + `Apply Now`, `stored` + `incomingReserved` redirects). |
+| **3** | `proto/combat-decay` | Queued | `proto/fighter`, `proto/mob` *(or tinted `proto`)* | Enemy team tinting, HP threshold flash, combat-zone cargo eject vs. self-defense, carcass loot, periodic **corpse-decay timer** (deferred here rather than standalone sandbox), `freeDebt`. |
+| **4** | `proto/hub-loop` | Queued | *0 new models* | True mid-mission session persistence, partial evac buffer + capped return cutscene, 8-slot Loadout Manager, lean tip rework. |
+| **5** | `scale/war-board` | Queued | *0 new models* (+ far-zoom quad dots) | `ally`-flagged non-extractable armies, **Generals** (`base > commander > platoon > group`), overhead activity heat map, stacked loupe, Steam Deck perf pass. |
+| **6** | Faction Slices | Later | `phage/*`, `rig/*`, `mono/*` | `phage/creep-bloom` (SDF living terrain, Growth, collective-mind split rules), `rig/industry-hauler` (vehicles moving buildings, fortifications, metals), `mono/mass-pools` (nomadic density bounds, mind-only upgrades, chrome shader). |
+
+*Deferred notes:* `core/corpse-decay.js` waits for step 3 (`proto/combat-decay`). `zones.js` relay zones wait for a post-v1 logistics slice. `polyp-v2` interactive 4-step Relative Placement Wizard waits for `rig` vehicles.
 
 ## Vision & Core Pillars
 - **Genre Blend:** Colony RTS (distinct original factions: **Terrophage**, **Humans**, **Monolith**) + extraction loadout risk + RimWorld-style zone directives + incremental roguelite tech tree + Mindustry-style logistics.
