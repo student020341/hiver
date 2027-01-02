@@ -1,0 +1,10 @@
+{
+  "id": "proto/procgen",
+  "scene": "proto-procgen",
+  "title": "Proto Procgen & Elevation (M5a)",
+  "tier": "showcase",
+  "status": "playable",
+  "description": "Seeded Grassy Plains procgen with 0-4 terrain elevation, walkable Δ1 slopes, sheer Δ2+ cliffs, height-ray ranged LOS, downhill range bonus, and dormant perimeter portal discovery.",
+  "biome": "grassy",
+  "disk": { "radius": 1, "terrain": "ground" }
+}

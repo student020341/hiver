@@ -4,6 +4,7 @@
 import { createWorldRenderer } from './renderer.js';
 import {
   createRtsCamera,
+  computeTileMapBounds,
   updateRtsCamera,
   zoomRtsCamera,
   orbitRtsCamera,
@@ -21,7 +22,7 @@ import {
   computeGroupCentroid,
   createDoubleTapTracker,
 } from './control-groups.js';
-import { pickEntityAtWorld, selectEntitiesInScreenBox } from './picking.js';
+import { pickEntityAtWorld, pickElevatedGround, selectEntitiesInScreenBox } from './picking.js';
 
 const DEFAULT_FEATURES = Object.freeze({
   boxSelect: true,
@@ -58,11 +59,15 @@ export async function mountWorldViewport({
   container.appendChild(root);
 
   const renderer = await createWorldRenderer(canvas, onGpuError || ((msg) => onStatus(`GPU error: ${msg}`)));
-  if (tileMap) {
-    renderer.setTerrain(tileMap, hexFill);
+  let currentTileMap = tileMap || null;
+  if (currentTileMap) {
+    renderer.setTerrain(currentTileMap, hexFill);
   }
 
   const camera = createRtsCamera(cameraOpts);
+  if (tileMap && cameraOpts.bounds === undefined) {
+    camera.bounds = computeTileMapBounds(tileMap, 2.5);
+  }
   const router = createInputRouter('world');
   const controlGroups = createControlGroups();
   const doubleTap = createDoubleTapTracker(320);
@@ -128,7 +133,9 @@ export async function mountWorldViewport({
       const { px, py, button, e } = info;
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
-      const hitWorld = screenToGround(px, py, width, height, latestInvViewProj, 0);
+      const hitWorld = currentTileMap
+        ? pickElevatedGround(px, py, width, height, latestInvViewProj, currentTileMap)
+        : screenToGround(px, py, width, height, latestInvViewProj, 0);
       if (!hitWorld) return false;
 
       let pickedId = -1;
@@ -215,7 +222,9 @@ export async function mountWorldViewport({
     },
     onMove: (px, py, e) => {
       if (!hooks.onPointerMove || !router.isModeActive('world')) return;
-      const hitWorld = screenToGround(px, py, canvas.clientWidth, canvas.clientHeight, latestInvViewProj, 0);
+      const hitWorld = currentTileMap
+        ? pickElevatedGround(px, py, canvas.clientWidth, canvas.clientHeight, latestInvViewProj, currentTileMap)
+        : screenToGround(px, py, canvas.clientWidth, canvas.clientHeight, latestInvViewProj, 0);
       hooks.onPointerMove(hitWorld, { px, py, e });
     },
     onClick: (px, py, button, e) => {
@@ -308,6 +317,16 @@ export async function mountWorldViewport({
       width: latestWidth,
       height: latestHeight,
     }),
+    // Swap active terrain mesh, elevated ray picking, and camera pan bounds to match the new tileMap.
+    setTerrain(nextTileMap, nextHexFill = hexFill) {
+      currentTileMap = nextTileMap || null;
+      if (currentTileMap) {
+        renderer.setTerrain(currentTileMap, nextHexFill);
+        if (cameraOpts.bounds === undefined) {
+          camera.bounds = computeTileMapBounds(currentTileMap, 2.5);
+        }
+      }
+    },
     renderControlGroupBar,
     destroy() {
       destroyed = true;

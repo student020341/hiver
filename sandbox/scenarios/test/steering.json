@@ -9,10 +9,10 @@
   "overrides": [
     { "q": -1, "r": 0, "terrain": "pad" },
     { "q": 1, "r": 0, "terrain": "pad" },
-    { "q": -4, "r": 0, "terrain": "rock" },
-    { "q": -5, "r": 0, "terrain": "rock" },
-    { "q": 4, "r": 0, "terrain": "rock" },
-    { "q": 5, "r": 0, "terrain": "rock" }
+    { "q": -4, "r": 0, "terrain": "stone", "elevation": 3 },
+    { "q": -5, "r": 0, "terrain": "stone", "elevation": 4 },
+    { "q": 4, "r": 0, "terrain": "stone", "elevation": 3 },
+    { "q": 5, "r": 0, "terrain": "stone", "elevation": 4 }
   ],
   "zones": [],
   "entities": [],

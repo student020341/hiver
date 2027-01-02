@@ -2,6 +2,8 @@
 // +Y is up and +Z is forward, so hex coordinates map onto the world XZ plane.
 
 export const HEX_RADIUS = 1.0; // Outer diameter 2.0, flat-to-flat width ~1.732.
+export const ELEVATION_STEP_Y = 0.55; // World-space vertical step per integer elevation level.
+export const WATER_SURFACE_Y = -0.35; // Sunken world-space surface height for elevation 0 water/lava.
 
 const SQRT3 = Math.sqrt(3);
 const KEY_BIAS = 1024;
@@ -15,6 +17,67 @@ export const HEX_DIRS = Object.freeze([
   [-1, 1],
   [0, 1],
 ]);
+
+// Precomputed unit world-space directions toward each pointy-top axial neighbor.
+const HEX_DIR_UNIT_XZ = HEX_DIRS.map(([dq, dr]) => {
+  const x = SQRT3 * (dq + dr * 0.5);
+  const z = 1.5 * dr;
+  const len = Math.hypot(x, z) || 1;
+  return [x / len, z / len];
+});
+
+// Map integer tile elevation (0..4) to world-space Y height; elev 1 stays at 0.0 for flat-map parity.
+export function elevationToY(elev) {
+  const e = Number.isFinite(elev) ? elev : 1;
+  if (e <= 0) return WATER_SURFACE_Y;
+  if (e === 1) return 0.0;
+  return (e - 1) * ELEVATION_STEP_Y;
+}
+
+// Hermite smoothstep clamped to [0, 1].
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+// Sample smoothly interpolated terrain height at (wx, wz), blending only across walkable d1 slopes.
+// Sheer |dElev| >= 2 cliffs and elevation-0 water drops remain crisp and unblended.
+export function sampleTerrainY(tileMap, wx, wz, radius = HEX_RADIUS) {
+  if (!tileMap) return 0;
+  const [q, r] = worldToHex(wx, wz, radius);
+  const tile = tileMap.get(hexKey(q, r));
+  if (!tile) return 0;
+
+  const centerElev = tile.elevation ?? 1;
+  const centerY = elevationToY(centerElev);
+  if (centerElev <= 0) return centerY;
+
+  const [cx, cz] = hexToWorld(q, r, radius);
+  const dx = wx - cx;
+  const dz = wz - cz;
+  const halfDist = radius * SQRT3 * 0.5;
+
+  let weightSum = 0;
+  let blendedDelta = 0;
+  for (let i = 0; i < 6; i++) {
+    const nTile = tileMap.get(hexKey(q + HEX_DIRS[i][0], r + HEX_DIRS[i][1]));
+    if (!nTile) continue;
+    const nElev = nTile.elevation ?? 1;
+    if (nElev <= 0 || Math.abs(nElev - centerElev) !== 1) continue;
+
+    const proj = (dx * HEX_DIR_UNIT_XZ[i][0] + dz * HEX_DIR_UNIT_XZ[i][1]) / halfDist;
+    if (proj <= 0.35) continue;
+    const t = smoothstep(0.35, 1.0, proj);
+    const neighborY = elevationToY(nElev);
+    weightSum += t;
+    blendedDelta += t * (neighborY - centerY);
+  }
+
+  if (weightSum <= 0) return centerY;
+  // Blend halfway (0.5) at the shared border (t = 1) so adjacent d1 tiles meet cleanly at their midpoint.
+  const denom = Math.max(1, weightSum);
+  return centerY + 0.5 * (blendedDelta / denom);
+}
 
 // Pack axial coordinates in [-1024, 1023] into a single allocation-free integer map key.
 export function hexKey(q, r) {

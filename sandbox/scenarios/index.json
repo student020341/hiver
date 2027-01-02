@@ -8,11 +8,25 @@
       "description": "Horizontal combat arena with ranged LOS cover, passive/skittish deer herds, Red Encampments with Supply Caches, named patrol routes, corpse decay, and pile merging."
     },
     {
+      "id": "proto/hub-loop",
+      "title": "Proto Hub & Multi-Map Expedition (M5b)",
+      "status": "playable",
+      "tier": "showcase",
+      "description": "Physical 3D Hub with 8-slot Loadout Manager and freeDebt floor, branching 1-3 portal roguelite expeditions, Extract/Evac vs Retreat/Fallback with physical carry, compact-on-leave abstract off-screen ticks, Abandon Warning closeout, and IndexedDB compact auto-save."
+    },
+    {
       "id": "proto/logistics",
       "title": "Proto Logistics & Autonomy",
       "status": "playable",
       "tier": "dev",
       "description": "Autonomous scouts, RimWorld marks, persisted priorities, capacity-aware redirects, respawn loops, and base building."
+    },
+    {
+      "id": "proto/procgen",
+      "title": "Proto Procgen & Elevation (M5a)",
+      "status": "playable",
+      "tier": "showcase",
+      "description": "Seeded Grassy Plains procgen with 0-4 terrain elevation, walkable Δ1 slopes, sheer Δ2+ cliffs, height-ray ranged LOS, downhill range bonus, and dormant perimeter portal discovery."
     },
     {
       "id": "test/steering",

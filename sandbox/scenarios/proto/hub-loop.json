@@ -1,0 +1,10 @@
+{
+  "id": "proto/hub-loop",
+  "scene": "proto-hub-loop",
+  "title": "Proto Hub & Multi-Map Expedition (M5b)",
+  "tier": "showcase",
+  "status": "playable",
+  "description": "Physical 3D Hub with 8-slot Loadout Manager and freeDebt floor, branching 1-3 portal roguelite expeditions, Extract/Evac vs Retreat/Fallback with physical carry, compact-on-leave abstract off-screen ticks, Abandon Warning closeout, and IndexedDB compact auto-save.",
+  "biome": "grassy",
+  "disk": { "radius": 1, "terrain": "ground" }
+}

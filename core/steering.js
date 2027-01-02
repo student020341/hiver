@@ -2,7 +2,7 @@
 // navigation grid, LRU-cached hex flow fields, and mass-weighted crowd steering.
 
 import { EntityFlag, EntityState, attachSparseSet } from './ecs.js';
-import { HEX_RADIUS, HEX_DIRS, hexKey, hexToWorld, worldToHex } from './hex.js';
+import { HEX_RADIUS, HEX_DIRS, hexKey, hexLine, hexToWorld, worldToHex } from './hex.js';
 
 // Precomputed unit world-space direction vectors for each pointy-top hex neighbor (0..5).
 // Because axial neighbor offsets are translation-invariant, flow averaging needs zero per-cell trig.
@@ -151,10 +151,14 @@ export function createNavGrid(tileMap) {
   }
 
   const walkable = new Uint8Array(size);
+  const elevation = new Uint8Array(size);
   for (const tile of tileMap.values()) {
+    const idx = (tile.q - minQ) + (tile.r - minR) * width;
     const t = tile.terrain;
-    if (t === 'water' || t === 'lava' || t === 'rock') continue;
-    walkable[(tile.q - minQ) + (tile.r - minR) * width] = 1;
+    const elev = (t === 'water' || t === 'lava') ? 0 : (Number.isInteger(tile.elevation) ? tile.elevation : 1);
+    elevation[idx] = elev;
+    if (t === 'water' || t === 'lava' || t === 'rock' || elev <= 0) continue;
+    walkable[idx] = 1;
   }
 
   // Static obstacles are indexed by dense array slot inside the flat spatial grid so both numeric
@@ -200,6 +204,21 @@ export function createNavGrid(tileMap) {
   const isWalkable = (q, r) => {
     const idx = cellIndex(q, r);
     return idx !== -1 && walkable[idx] === 1;
+  };
+
+  // Return integer terrain elevation (0..4) for cell (q, r), or -1 if outside grid bounds.
+  const getElevation = (q, r) => {
+    const idx = cellIndex(q, r);
+    return idx === -1 ? -1 : elevation[idx];
+  };
+
+  // Return true when both cells are walkable and differ by at most 1 elevation level (no sheer cliffs).
+  const canStep = (q0, r0, q1, r1) => {
+    const i0 = cellIndex(q0, r0);
+    const i1 = cellIndex(q1, r1);
+    if (i0 === -1 || i1 === -1) return false;
+    if (walkable[i0] !== 1 || walkable[i1] !== 1) return false;
+    return Math.abs(elevation[i0] - elevation[i1]) <= 1;
   };
 
   // Invoke fn(obstacle) for every static obstacle that could touch a disk of extraRadius at (x, z).
@@ -287,6 +306,7 @@ export function createNavGrid(tileMap) {
     height,
     size,
     walkable,
+    elevation,
 
     get obstacleVersion() {
       return obstacleVersion;
@@ -328,6 +348,8 @@ export function createNavGrid(tileMap) {
     cellIndex,
     indexToQR,
     isWalkable,
+    getElevation,
+    canStep,
     forEachNearbyObstacle,
     isCellClear,
     findNearestClearCell,
@@ -378,6 +400,8 @@ export function createFlowFieldCache(navGrid, { maxFields = 48, maxCellsPerFrame
     const dist = new Int32Array(size).fill(-1);
     const dirX = new Float32Array(size);
     const dirZ = new Float32Array(size);
+    const bestDir = new Int8Array(size).fill(-1);
+    const borderMask = new Uint8Array(size);
     const goalIdx = navGrid.cellIndex(goalQ, goalR);
 
     let phase = 'vectors';
@@ -400,6 +424,8 @@ export function createFlowFieldCache(navGrid, { maxFields = 48, maxCellsPerFrame
       dist,
       dirX,
       dirZ,
+      bestDir,
+      borderMask,
       ready: false,
       buildMs: 0,
       phase,
@@ -435,6 +461,7 @@ export function createFlowFieldCache(navGrid, { maxFields = 48, maxCellsPerFrame
           const nr = cr + HEX_DIRS[i][1];
           const nIdx = navGrid.cellIndex(nq, nr);
           if (nIdx === -1 || field.dist[nIdx] !== -1) continue;
+          if (Math.abs(navGrid.elevation[curIdx] - navGrid.elevation[nIdx]) > 1) continue;
           if (!navGrid.isCellClear(nq, nr, field.clearanceRadius)) continue;
           field.dist[nIdx] = curD + 1;
           field.bfsQueue[field.bfsTail++] = nIdx;
@@ -457,10 +484,12 @@ export function createFlowFieldCache(navGrid, { maxFields = 48, maxCellsPerFrame
           if (d <= 0) continue;
           const cq = (idx % width) + minQ;
           const cr = ((idx / width) | 0) + minR;
+          const curElev = navGrid.elevation[idx];
           let bestD = d;
           for (let i = 0; i < 6; i++) {
             const nIdx = navGrid.cellIndex(cq + HEX_DIRS[i][0], cr + HEX_DIRS[i][1]);
             if (nIdx === -1) continue;
+            if (Math.abs(curElev - navGrid.elevation[nIdx]) > 1) continue;
             const nd = field.dist[nIdx];
             if (nd >= 0 && nd < bestD) bestD = nd;
           }
@@ -469,15 +498,35 @@ export function createFlowFieldCache(navGrid, { maxFields = 48, maxCellsPerFrame
           let bestCount = 0;
           let firstBestDir = -1;
           let secondBestDir = -1;
+          let mask = 0;
           for (let i = 0; i < 6; i++) {
             const nIdx = navGrid.cellIndex(cq + HEX_DIRS[i][0], cr + HEX_DIRS[i][1]);
-            if (nIdx === -1) continue;
+            if (nIdx === -1 || navGrid.walkable[nIdx] === 0 || Math.abs(curElev - navGrid.elevation[nIdx]) > 1) {
+              mask |= (1 << i);
+              continue;
+            }
             if (field.dist[nIdx] === bestD) {
               if (firstBestDir === -1) firstBestDir = i;
               else if (secondBestDir === -1) secondBestDir = i;
               bestCount++;
             }
           }
+          if (firstBestDir !== -1) {
+            const bq = cq + HEX_DIRS[firstBestDir][0];
+            const br = cr + HEX_DIRS[firstBestDir][1];
+            const leftDir = (firstBestDir + 1) % 6;
+            const rightDir = (firstBestDir + 5) % 6;
+            const lq = cq + HEX_DIRS[leftDir][0];
+            const lr = cr + HEX_DIRS[leftDir][1];
+            const rq = cq + HEX_DIRS[rightDir][0];
+            const rr = cr + HEX_DIRS[rightDir][1];
+            // Flag cells whose flanking hexes have a sheer cliff/obstacle separating them from bestNext
+            // (e.g. elev-2 stepping to elev-1 beside an elev-3 neighbor) so units aim cleanly through the doorway.
+            if (!navGrid.canStep(lq, lr, bq, br)) mask |= (1 << leftDir);
+            if (!navGrid.canStep(rq, rr, bq, br)) mask |= (1 << rightDir);
+          }
+          field.bestDir[idx] = firstBestDir;
+          field.borderMask[idx] = mask;
           // Only blend two equal-best neighbors when they are adjacent (60 deg apart);
           // blending non-adjacent ties (120/180 deg) points straight into the blocked cell between them.
           const isAdjacentPair = bestCount === 2
@@ -708,6 +757,7 @@ export function createFlowFieldCache(navGrid, { maxFields = 48, maxCellsPerFrame
   const getBuildBudget = () => maxCellsBudget;
 
   // Sample the unit flow vector [dirX, dirZ] at world position (x, z), or null if pending/unreachable.
+  // In cliff/water-bordered cells, guides units through the shared open doorway to prevent corner snags.
   const sample = (field, x, z) => {
     if (!field || !field.ready) return null;
     const [q, r] = worldToHex(x, z, HEX_RADIUS);
@@ -716,6 +766,24 @@ export function createFlowFieldCache(navGrid, { maxFields = 48, maxCellsPerFrame
     const d = field.dist[idx];
     if (d < 0) return null;
     if (d === 0) return [0, 0];
+
+    if (field.borderMask[idx] !== 0 && field.bestDir[idx] >= 0) {
+      const dirIdx = field.bestDir[idx];
+      const [cx, cz] = hexToWorld(q, r, HEX_RADIUS);
+      const [nx, nz] = hexToWorld(q + HEX_DIRS[dirIdx][0], r + HEX_DIRS[dirIdx][1], HEX_RADIUS);
+      // Aim through the shared doorway midpoint between cur hex and best next hex (strictly inside cur U next),
+      // transitioning smoothly to the next hex center once near the doorway.
+      const mx = (cx + nx) * 0.5;
+      const mz = (cz + nz) * 0.5;
+      const toDoor = Math.hypot(mx - x, mz - z);
+      const aimX = toDoor > 0.35 ? mx : nx;
+      const aimZ = toDoor > 0.35 ? mz : nz;
+      const vx = aimX - x;
+      const vz = aimZ - z;
+      const len = Math.hypot(vx, vz);
+      if (len > 1e-4) return [vx / len, vz / len];
+    }
+
     return [field.dirX[idx], field.dirZ[idx]];
   };
 
@@ -939,6 +1007,8 @@ export function clearSteeredGoal(world, steer, id) {
 // toward the lowest-distance reachable neighbor in field (or nearest clear cell fallback).
 function computeRecoveryDir(navGrid, field, x, z, unitR) {
   const [q, r] = worldToHex(x, z, HEX_RADIUS);
+  const curIdx = navGrid.cellIndex(q, r);
+  const curElev = curIdx === -1 ? -1 : navGrid.elevation[curIdx];
   let bestD = Infinity;
   let bestQ = 0;
   let bestR = 0;
@@ -949,6 +1019,7 @@ function computeRecoveryDir(navGrid, field, x, z, unitR) {
     const nr = r + HEX_DIRS[i][1];
     const nIdx = navGrid.cellIndex(nq, nr);
     if (nIdx === -1) continue;
+    if (curElev !== -1 && Math.abs(curElev - navGrid.elevation[nIdx]) > 1) continue;
     const nd = field.dist[nIdx];
     if (nd >= 0 && nd < bestD) {
       bestD = nd;
@@ -1026,7 +1097,10 @@ export function tickSteering(world, steer, dt) {
             world.targetZ[id] = queue[0].goalZ;
           }
         } else {
-          if (distToGoal > directRange) {
+          const [curQ, curR] = worldToHex(x, z, HEX_RADIUS);
+          const canDirect = distToGoal <= directRange
+            && ((curQ === leg.goalQ && curR === leg.goalR) || navGrid.canStep(curQ, curR, leg.goalQ, leg.goalR));
+          if (!canDirect) {
             legField = flowCache.requestField(leg.goalQ, leg.goalR, unitR, {
               factionId: leg.factionId ?? resolveFactionId(world, id),
             });
@@ -1035,17 +1109,23 @@ export function tickSteering(world, steer, dt) {
 
           // Pause stuck tracking while a progressive field is still building so units don't settle early.
           if (!waitingForField) {
-            // Settle cleanly when progress stalls at a crowded goal instead of pushing forever.
+            // Track flow-field graph distance on detours around cliffs so walking away from the straight-line
+            // goal toward a ramp never triggers a false mid-path abort.
+            const curIdx = navGrid.cellIndex(curQ, curR);
+            const curCellDist = (legField && legField.ready && curIdx !== -1) ? legField.dist[curIdx] : -1;
+            const progressMetric = curCellDist >= 2
+              ? curCellDist * (HEX_RADIUS * 1.732) + Math.min(HEX_RADIUS * 1.5, distToGoal * 0.05)
+              : distToGoal;
             const best = steer.bestDists.get(id) ?? Infinity;
             let stuck = steer.stuckTimers.get(id) ?? 0;
-            if (distToGoal < best - 0.06) {
-              steer.bestDists.set(id, distToGoal);
+            if (progressMetric < best - 0.06) {
+              steer.bestDists.set(id, progressMetric);
               stuck = 0;
             } else {
               stuck += step;
             }
             steer.stuckTimers.set(id, stuck);
-            const settleLimit = queue.length === 1 && distToGoal <= 3.0 ? 0.75 : 2.5;
+            const settleLimit = queue.length === 1 && curCellDist <= 1 && distToGoal <= 3.0 ? 0.75 : 2.5;
             if (stuck >= settleLimit) {
               steer.goals.remove(id);
               steer.stuckTimers.set(id, 0);
@@ -1060,7 +1140,10 @@ export function tickSteering(world, steer, dt) {
           const gx = active.goalX - x;
           const gz = active.goalZ - z;
           const gd = Math.hypot(gx, gz);
-          if (gd <= directRange && gd > 1e-6) {
+          const [curQ, curR] = worldToHex(x, z, HEX_RADIUS);
+          const canDirectActive = gd <= directRange
+            && ((curQ === active.goalQ && curR === active.goalR) || navGrid.canStep(curQ, curR, active.goalQ, active.goalR));
+          if (canDirectActive && gd > 1e-6) {
             dx = (gx / gd) * speed;
             dz = (gz / gd) * speed;
             moving = true;
@@ -1089,15 +1172,68 @@ export function tickSteering(world, steer, dt) {
                   moving = true;
                 }
               } else {
-                const rec = computeRecoveryDir(navGrid, field, x, z, unitR);
-                if (rec) {
-                  dx = rec[0] * speed;
-                  dz = rec[1] * speed;
-                  moving = true;
+                // Check whether the unit's current cell is in a disconnected component from this goal.
+                const curIdx = navGrid.cellIndex(curQ, curR);
+                let hasReachableNeighbor = false;
+                if (curIdx !== -1 && field.dist[curIdx] === -1) {
+                  for (let ni = 0; ni < 6; ni++) {
+                    const nq = curQ + HEX_DIRS[ni][0];
+                    const nr = curR + HEX_DIRS[ni][1];
+                    const nIdx = navGrid.cellIndex(nq, nr);
+                    if (nIdx !== -1 && field.dist[nIdx] >= 0 && navGrid.canStep(curQ, curR, nq, nr)) {
+                      hasReachableNeighbor = true;
+                      break;
+                    }
+                  }
+                }
+                if (curIdx !== -1 && field.dist[curIdx] === -1 && !hasReachableNeighbor && navGrid.isWalkable(curQ, curR)) {
+                  // Goal is across an unbridged cliff or water gap: step cleanly to the nearest reachable edge cell,
+                  // or settle immediately to IDLE with zero vibration if already at the cliff/shoreline.
+                  let edgeQ = curQ;
+                  let edgeR = curR;
+                  if (!active.unreachableResolved) {
+                    const line = hexLine(curQ, curR, active.goalQ, active.goalR);
+                    for (let li = 1; li < line.length; li++) {
+                      const [lq, lr] = line[li];
+                      if (!navGrid.canStep(edgeQ, edgeR, lq, lr) || !navGrid.isCellClear(lq, lr, unitR)) break;
+                      edgeQ = lq;
+                      edgeR = lr;
+                    }
+                  }
+                  if (edgeQ !== curQ || edgeR !== curR) {
+                    const [ex, ez] = hexToWorld(edgeQ, edgeR, HEX_RADIUS);
+                    active.goalQ = edgeQ;
+                    active.goalR = edgeR;
+                    active.goalX = ex;
+                    active.goalZ = ez;
+                    active.unreachableResolved = true;
+                    steer.stuckTimers.set(id, 0);
+                    steer.bestDists.set(id, Infinity);
+                    world.targetX[id] = ex;
+                    world.targetZ[id] = ez;
+                  } else {
+                    queue.shift();
+                    steer.stuckTimers.set(id, 0);
+                    steer.bestDists.set(id, Infinity);
+                    if (queue.length === 0) {
+                      steer.goals.remove(id);
+                      world.state[id] = EntityState.IDLE;
+                    } else {
+                      world.targetX[id] = queue[0].goalX;
+                      world.targetZ[id] = queue[0].goalZ;
+                    }
+                  }
                 } else {
-                  dx = (gx / gd) * speed;
-                  dz = (gz / gd) * speed;
-                  moving = true;
+                  const rec = computeRecoveryDir(navGrid, field, x, z, unitR);
+                  if (rec) {
+                    dx = rec[0] * speed;
+                    dz = rec[1] * speed;
+                    moving = true;
+                  } else {
+                    dx = (gx / gd) * speed;
+                    dz = (gz / gd) * speed;
+                    moving = true;
+                  }
                 }
               }
             }
@@ -1178,6 +1314,34 @@ export function tickSteering(world, steer, dt) {
         }
       }
     }, unitR);
+
+    // Prevent crossing sheer |dElev| >= 2 cliffs or stepping into water/unwalkable tiles.
+    // Projects blocked motion onto the hex-edge tangent so units glide along angled cliff faces without snagging.
+    const [prevQ, prevR] = worldToHex(x, z, HEX_RADIUS);
+    const [nextQ, nextR] = worldToHex(nx, nz, HEX_RADIUS);
+    if ((nextQ !== prevQ || nextR !== prevR) && navGrid.isWalkable(prevQ, prevR) && !navGrid.canStep(prevQ, prevR, nextQ, nextR)) {
+      const [pcx, pcz] = hexToWorld(prevQ, prevR, HEX_RADIUS);
+      const [ncx, ncz] = hexToWorld(nextQ, nextR, HEX_RADIUS);
+      const edgeX = ncx - pcx;
+      const edgeZ = ncz - pcz;
+      const edgeLen = Math.hypot(edgeX, edgeZ) || 1;
+      const enx = edgeX / edgeLen;
+      const enz = edgeZ / edgeLen;
+      const dispX = nx - x;
+      const dispZ = nz - z;
+      const outDot = dispX * enx + dispZ * enz;
+      const slideX = x + (outDot > 0 ? dispX - outDot * enx : dispX);
+      const slideZ = z + (outDot > 0 ? dispZ - outDot * enz : dispZ);
+      const [slQ, slR] = worldToHex(slideX, slideZ, HEX_RADIUS);
+      if ((slQ === prevQ && slR === prevR) || navGrid.canStep(prevQ, prevR, slQ, slR)) {
+        nx = slideX;
+        nz = slideZ;
+      } else {
+        // Gentle inward nudge toward current hex center so separation cannot pin a unit on a cliff vertex.
+        nx = x + (pcx - x) * 0.15;
+        nz = z + (pcz - z) * 0.15;
+      }
+    }
 
     world.x[id] = nx;
     world.z[id] = nz;

@@ -5,6 +5,8 @@ import { createTxLog, clearTxLog, formatTxLog } from '../core/txlog.js';
 import { mountSteeringScene } from './scenes/steering-test.js';
 import { mountProtoLogisticsScene } from './scenes/proto-logistics.js';
 import { mountProtoCombatDecayScene } from './scenes/proto-combat-decay.js';
+import { mountProtoProcgenScene } from './scenes/proto-procgen.js';
+import { mountProtoHubLoopScene } from './scenes/proto-hub-loop.js';
 
 const REGISTRY_URL = './scenarios/index.json';
 const SCENARIO_ID_RE = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i;
@@ -288,6 +290,38 @@ async function renderRunner(rawId) {
       });
     } catch (err) {
       showFallbackPreview(raw, `Failed to start Proto Combat & Decay scene: ${err.message}`);
+    }
+    return;
+  }
+
+  if (validated.map.scene === 'proto-procgen') {
+    el.runnerView.classList.add('hidden');
+    el.sceneHost.classList.remove('hidden');
+    try {
+      activeScene = await mountProtoProcgenScene({
+        container: el.sceneHost,
+        map: validated.map,
+        txLog,
+        onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
+      });
+    } catch (err) {
+      showFallbackPreview(raw, `Failed to start Proto Procgen scene: ${err.message}`);
+    }
+    return;
+  }
+
+  if (validated.map.scene === 'proto-hub-loop') {
+    el.runnerView.classList.add('hidden');
+    el.sceneHost.classList.remove('hidden');
+    try {
+      activeScene = await mountProtoHubLoopScene({
+        container: el.sceneHost,
+        map: validated.map,
+        txLog,
+        onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
+      });
+    } catch (err) {
+      showFallbackPreview(raw, `Failed to start Proto Hub & Expedition scene: ${err.message}`);
     }
     return;
   }

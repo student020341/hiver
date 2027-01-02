@@ -12,7 +12,17 @@ import {
   isEntityAlive,
   setEntityTarget,
 } from '../core/ecs.js';
-import { HEX_RADIUS, hexKey, hexLine, hexToWorld, worldToHex } from '../core/hex.js';
+import {
+  HEX_RADIUS,
+  ELEVATION_STEP_Y,
+  elevationToY,
+  sampleTerrainY,
+  hexDistance,
+  hexKey,
+  hexLine,
+  hexToWorld,
+  worldToHex,
+} from '../core/hex.js';
 import { expandMapTiles } from '../core/map.js';
 import {
   createSteeringStore,
@@ -103,14 +113,38 @@ function buildIgnoreSet(ignoreIds) {
   return new Set([ignoreIds]);
 }
 
-// Check line of sight between (ax, az) and (bx, bz) across rock terrain hexes and building disks.
+// Return exact flat tile surface Y for axial cell (q, r).
+function terrainYAtHex(sim, q, r) {
+  const tile = sim.tileMap.get(hexKey(q, r));
+  return elevationToY(tile ? (tile.elevation ?? 1) : 1);
+}
+
+// Return exact flat tile surface Y at world (x, z).
+function terrainYAtWorld(sim, x, z) {
+  const [q, r] = worldToHex(x, z, HEX_RADIUS);
+  return terrainYAtHex(sim, q, r);
+}
+
+// Check 3D line of sight along hexLine, blocking on raised terrain, rocks, and buildings.
 export function hasLineOfSight(sim, ax, az, bx, bz, ignoreIds = null) {
   const [q0, r0] = worldToHex(ax, az, HEX_RADIUS);
   const [q1, r1] = worldToHex(bx, bz, HEX_RADIUS);
+  const startRaw = sim.steer.navGrid.getElevation(q0, r0);
+  const endRaw = sim.steer.navGrid.getElevation(q1, r1);
+  const startElev = startRaw >= 0 ? startRaw : 1;
+  const endElev = endRaw >= 0 ? endRaw : 1;
+  const startY = elevationToY(startElev) + 0.45;
+  const endY = elevationToY(endElev) + 0.45;
+
   const cells = hexLine(q0, r0, q1, r1);
-  for (let i = 1; i < cells.length - 1; i++) {
+  const lastIdx = cells.length - 1;
+  for (let i = 1; i < lastIdx; i++) {
+    const t = i / lastIdx;
+    const rayY = startY + (endY - startY) * t;
     const tile = sim.tileMap.get(hexKey(cells[i][0], cells[i][1]));
-    if (tile && tile.terrain === 'rock') return false;
+    if (!tile) continue;
+    const blockerH = elevationToY(tile.elevation ?? 1) + (tile.terrain === 'rock' ? 0.9 : 0.0);
+    if (blockerH > rayY + 0.05) return false;
   }
 
   const ignore = buildIgnoreSet(ignoreIds);
@@ -120,9 +154,29 @@ export function hasLineOfSight(sim, ax, az, bx, bz, ignoreIds = null) {
     if (ignore && ignore.has(o.id)) continue;
     if (typeof o.id === 'number' && (sim.world.flags[o.id] & EntityFlag.BUILDING) === 0) continue;
     const { dist, t } = pointToSegmentDist(o.x, o.z, ax, az, bx, bz);
-    if (t > 0.001 && t < 0.999 && dist < o.r * 0.9) return false;
+    if (t > 0.001 && t < 0.999 && dist < o.r * 0.9) {
+      const rayY = startY + (endY - startY) * t;
+      const [oq, or] = worldToHex(o.x, o.z, HEX_RADIUS);
+      const bRaw = sim.steer.navGrid.getElevation(oq, or);
+      const bElev = bRaw >= 0 ? bRaw : 1;
+      const buildingTopH = elevationToY(bElev) + 0.95;
+      if (buildingTopH > rayY + 0.05) return false;
+    }
   }
   return true;
+}
+
+// Return effective attack range including +1/+2 tile downhill high-ground bonus.
+export function getEffectiveAttackRange(sim, attackerId, targetId) {
+  const arch = PROTO_ARCHETYPES[sim.world.kind[attackerId]];
+  const baseRange = arch ? (arch.attackRange ?? arch.atkRange ?? 0) : 0;
+  if (!isEntityAlive(sim.world, targetId)) return baseRange;
+  const [aq, ar] = worldToHex(sim.world.x[attackerId], sim.world.z[attackerId], HEX_RADIUS);
+  const [tq, tr] = worldToHex(sim.world.x[targetId], sim.world.z[targetId], HEX_RADIUS);
+  const aElev = sim.steer.navGrid.getElevation(aq, ar);
+  const tElev = sim.steer.navGrid.getElevation(tq, tr);
+  const bonusTiles = (aElev >= 0 && tElev >= 0) ? Math.min(2, Math.max(0, aElev - tElev)) : 0;
+  return baseRange + tilesToWorld(bonusTiles);
 }
 
 // Remove a mark from both the zones store and mirrored markKinds map.
@@ -299,6 +353,7 @@ export function spawnPlayerBase(sim, q, r, opts = {}) {
     team,
     flags: arch.flags,
     x,
+    y: terrainYAtHex(sim, q, r),
     z,
     stored: 0,
   });
@@ -327,6 +382,7 @@ export function spawnUnit(sim, kind, team, x, z, opts = {}) {
     team,
     flags: arch.flags,
     x: sx,
+    y: terrainYAtWorld(sim, sx, sz),
     z: sz,
     angle: opts.angle ?? 0,
   });
@@ -357,6 +413,7 @@ export function spawnCrystalNode(sim, q, r, amount = 300) {
     team: 0,
     flags: arch.flags,
     x,
+    y: terrainYAtHex(sim, q, r),
     z,
     stored: amount,
   });
@@ -376,6 +433,7 @@ export function spawnLooseDrop(sim, x, z, resource = ResourceKind.CRYSTAL, amoun
     team: 0,
     flags: arch.flags,
     x,
+    y: terrainYAtWorld(sim, x, z),
     z,
     stored: amount,
   });
@@ -405,6 +463,7 @@ export function spawnCorpse(sim, x, z, opts = {}) {
     team: 0,
     flags: arch.flags,
     x,
+    y: terrainYAtWorld(sim, x, z),
     z,
     stored: total,
   });
@@ -437,6 +496,7 @@ export function spawnDeer(sim, x, z, opts = {}) {
     team: 0,
     flags: arch.flags,
     x: sx,
+    y: terrainYAtWorld(sim, sx, sz),
     z: sz,
     angle: Math.random() * Math.PI * 2,
   });
@@ -539,6 +599,7 @@ export function spawnRedEncampment(sim, opts = {}) {
       team: 2,
       flags: cacheArch.flags,
       x: cx,
+      y: terrainYAtHex(sim, opts.cacheQ, opts.cacheR),
       z: cz,
     });
     sim.steer.radii.set(cacheId, cacheArch.steerRadius);
@@ -1029,6 +1090,50 @@ function handleEntityDeath(sim, id) {
   }
 
   destroyEntity(sim.world, id);
+}
+
+// Cleanly remove an entity from the live sim without spawning death drops or corpses (for map transit).
+export function despawnEntityCleanly(sim, id) {
+  if (!isEntityAlive(sim.world, id)) return false;
+  const kind = sim.world.kind[id];
+  const flags = sim.world.flags[id];
+
+  removeEntityMark(sim, id);
+  sim.zones.releaseUnitAll(id);
+  sim.draftedPatrols.delete(id);
+  sim.attackedByPlayer.delete(id);
+  sim.bags.delete(id);
+  sim.jobs.delete(id);
+  sim.redMeta.delete(id);
+  sim.pendingHigh.delete(id);
+  sim.pendingBg.delete(id);
+  sim.retryTimers.delete(id);
+  sim.deerState.delete(id);
+
+  const herdId = sim.corpseHerds.get(id);
+  if (herdId) {
+    const herd = sim.deerHerds.get(herdId);
+    if (herd) herd.corpseIds = herd.corpseIds.filter((c) => c !== id);
+    sim.corpseHerds.delete(id);
+  }
+  if (kind === ProtoKind.LOOSE) {
+    sim.piles.unregisterLoose(id);
+  }
+
+  clearSteeredGoal(sim.world, sim.steer, id);
+  sim.steer.radii.remove(id);
+
+  if ((flags & EntityFlag.BUILDING) !== 0
+    || kind === ProtoKind.CRYSTAL
+    || kind === ProtoKind.BASE
+    || kind === ProtoKind.SUPPLY_CACHE) {
+    sim.steer.navGrid.removeObstacle(id);
+    sim.playerBases.delete(id);
+    sim.cacheToEnc.delete(id);
+    sim.baseToEnc.delete(id);
+  }
+
+  return destroyEntity(sim.world, id);
 }
 
 // ---- Brain Decision Handlers ----
@@ -1563,7 +1668,8 @@ function stepUnits(sim, dt) {
       const tz = sim.world.z[targetId];
       const d = distEntities(sim.world, id, targetId);
       const targetR = sim.steer.radii.get(targetId) ?? 0.35;
-      const inRange = d <= arch.atkRange + (arch.ranged ? 0 : targetR);
+      const effRange = getEffectiveAttackRange(sim, id, targetId);
+      const inRange = d <= effRange + (arch.ranged ? 0 : targetR);
       const losOk = !arch.ranged || hasLineOfSight(sim, sim.world.x[id], sim.world.z[id], tx, tz, [id, targetId]);
 
       if (inRange && losOk) {
@@ -1576,8 +1682,10 @@ function stepUnits(sim, dt) {
           if (arch.ranged) {
             sim.tracers.push({
               x0: sim.world.x[id],
+              y0: sim.world.y[id] + 0.35,
               z0: sim.world.z[id],
               x1: tx,
+              y1: sim.world.y[targetId] + 0.35,
               z1: tz,
               team: sim.world.team[id],
               ttl: TRACER_TTL,
@@ -1589,7 +1697,7 @@ function stepUnits(sim, dt) {
         job.repathTimer -= dt;
         if (job.repathTimer <= 0 || sim.world.state[id] === EntityState.IDLE) {
           job.repathTimer = 0.25;
-          assignSteeredGoal(sim.world, sim.steer, id, tx, tz, { stopRadius: Math.max(0.55, arch.atkRange * 0.65), factionId: unitFactionId(sim, id) });
+          assignSteeredGoal(sim.world, sim.steer, id, tx, tz, { stopRadius: Math.max(0.55, effRange * 0.65), factionId: unitFactionId(sim, id) });
         }
       }
       continue;
@@ -1970,6 +2078,65 @@ function populateDefaultBattlefield(sim) {
   });
 }
 
+// Spawn declarative map.entities onto their specified hex cells with exact elevation Y heights.
+function populateFromMapEntities(sim, entities) {
+  for (let i = 0; i < entities.length; i++) {
+    const e = entities[i];
+    if (!e || typeof e.kind !== 'string') continue;
+    const team = e.team ?? 0;
+    const [wx, wz] = hexToWorld(e.q, e.r, HEX_RADIUS);
+    if (e.kind === 'base') {
+      spawnPlayerBase(sim, e.q, e.r, { team: team || 1 });
+    } else if (e.kind === 'scout') {
+      spawnUnit(sim, ProtoKind.SCOUT, team || 1, wx, wz);
+    } else if (e.kind === 'combatant') {
+      spawnUnit(sim, ProtoKind.COMBATANT, team || 1, wx, wz);
+    } else if (e.kind === 'crystal') {
+      spawnCrystalNode(sim, e.q, e.r, e.amount || 300);
+    } else if (e.kind === 'loose') {
+      spawnLooseDrop(sim, wx, wz, e.resource || ResourceKind.CRYSTAL, e.amount || 10);
+    } else if (e.kind === 'deer') {
+      spawnDeer(sim, wx, wz);
+    } else if (e.kind === 'corpse') {
+      spawnCorpse(sim, wx, wz, { salvage: { crystal: 0, meat: e.amount || 30 } });
+    } else if (e.kind === 'supply_cache') {
+      const cacheArch = PROTO_ARCHETYPES[ProtoKind.SUPPLY_CACHE];
+      const cacheId = spawnEntity(sim.world, {
+        kind: ProtoKind.SUPPLY_CACHE,
+        team: team || 2,
+        flags: cacheArch.flags,
+        x: wx,
+        y: terrainYAtHex(sim, e.q, e.r),
+        z: wz,
+      });
+      sim.steer.radii.set(cacheId, cacheArch.steerRadius);
+      sim.steer.masses.set(cacheId, cacheArch.mass);
+      sim.steer.navGrid.addObstacle(cacheId, wx, wz, cacheArch.steerRadius);
+      sim.hp.set(cacheId, cacheArch.maxHp);
+      sim.maxHp.set(cacheId, cacheArch.maxHp);
+      sim.tints.set(cacheId, [1.0, 0.56, 0.28, 1.0]);
+    }
+  }
+}
+
+// Mark dormant portal beacons as discovered once any friendly mobile unit enters <= 3 hex tiles.
+function updatePortalDiscovery(sim) {
+  if (!sim.portals || sim.portals.length === 0) return;
+  for (let i = 0; i < sim.portals.length; i++) {
+    const p = sim.portals[i];
+    if (p.discovered) continue;
+    for (let id = 0; id < sim.world.highWater; id++) {
+      if (sim.world.alive[id] === 0 || sim.world.team[id] !== 1) continue;
+      if ((sim.world.flags[id] & EntityFlag.MOBILE) === 0) continue;
+      const [uq, ur] = worldToHex(sim.world.x[id], sim.world.z[id], HEX_RADIUS);
+      if (hexDistance(uq, ur, p.q, p.r) <= 3) {
+        p.discovered = true;
+        break;
+      }
+    }
+  }
+}
+
 // Create a pure headless M4 combat, herding, encampment, decay & merge simulation.
 export function createCombatSim(map, opts = {}) {
   const tileMap = expandMapTiles(map);
@@ -1979,6 +2146,19 @@ export function createCombatSim(map, opts = {}) {
   const zones = createZonesStore();
   const piles = createPileSystem(opts.pileConfig);
 
+  const portals = [];
+  if (Array.isArray(map?.zones)) {
+    for (const z of map.zones) {
+      if (z.kind !== 'portal' || !Array.isArray(z.cells) || z.cells.length === 0) continue;
+      portals.push({
+        id: z.id,
+        q: z.cells[0][0],
+        r: z.cells[0][1],
+        discovered: false,
+      });
+    }
+  }
+
   const sim = {
     map,
     tileMap,
@@ -1987,6 +2167,7 @@ export function createCombatSim(map, opts = {}) {
     brain,
     zones,
     piles,
+    portals,
     bank: { crystal: opts.initialCrystal ?? 150, meat: opts.initialMeat ?? 0 },
     hp: attachSparseSet(world, (cap) => new Float32Array(cap)),
     maxHp: attachSparseSet(world, (cap) => new Float32Array(cap)),
@@ -2015,9 +2196,16 @@ export function createCombatSim(map, opts = {}) {
     elapsed: 0,
   };
 
-  if (opts.populateDefault !== false) {
+  if (opts.populateDefault === true) {
     populateDefaultBattlefield(sim);
+  } else if (opts.populateDefault !== false && opts.spawnMapEntities !== false) {
+    if (Array.isArray(map?.entities) && map.entities.length > 0) {
+      populateFromMapEntities(sim, map.entities);
+    } else {
+      populateDefaultBattlefield(sim);
+    }
   }
+  updatePortalDiscovery(sim);
   return sim;
 }
 
@@ -2050,6 +2238,15 @@ export function tickCombatSim(sim, dt) {
   });
 
   tickSteering(sim.world, sim.steer, step);
+
+  // Smoothly seat mobile entities onto interpolated terrain elevation (flat d0/d1 ramps stay crisp on d2+ cliffs).
+  for (let id = 0; id < sim.world.highWater; id++) {
+    if (sim.world.alive[id] === 0) continue;
+    if ((sim.world.flags[id] & EntityFlag.MOBILE) === 0) continue;
+    sim.world.y[id] = sampleTerrainY(sim.tileMap, sim.world.x[id], sim.world.z[id], HEX_RADIUS);
+  }
+
+  updatePortalDiscovery(sim);
   stepPiles(sim, step);
 }
 

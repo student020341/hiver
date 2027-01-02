@@ -3,10 +3,34 @@
 
 import { MODEL_WGSL, LINE_WGSL, INSTANCE_FLOATS } from './shader.js';
 import { MAX_PARTS, buildRenderGeometry, buildPartBufferData } from './model.js';
-import { HEX_RADIUS, hexToWorld } from './hex.js';
+import { HEX_RADIUS, HEX_DIRS, hexKey, hexToWorld, elevationToY } from './hex.js';
 
 const UNIFORM_FLOATS = 28;
 const FLOATS_PER_INSTANCE = INSTANCE_FLOATS;
+
+// Map each pointy-top hex edge i (connecting corners[i] to corners[(i+1)%6]) to its exact HEX_DIRS index.
+const EDGE_TO_DIR_INDEX = (() => {
+  const dirVecs = HEX_DIRS.map(([dq, dr]) => {
+    const [wx, wz] = hexToWorld(dq, dr, 1.0);
+    const len = Math.hypot(wx, wz) || 1;
+    return [wx / len, wz / len];
+  });
+  const map = new Int8Array(6);
+  for (let i = 0; i < 6; i++) {
+    const a0 = (i * Math.PI) / 3 + Math.PI / 6;
+    const a1 = (((i + 1) % 6) * Math.PI) / 3 + Math.PI / 6;
+    const mx = (Math.cos(a0) + Math.cos(a1)) * 0.5;
+    const mz = (Math.sin(a0) + Math.sin(a1)) * 0.5;
+    let bestD = -Infinity;
+    let bestIdx = 0;
+    for (let d = 0; d < 6; d++) {
+      const dot = mx * dirVecs[d][0] + mz * dirVecs[d][1];
+      if (dot > bestD) { bestD = dot; bestIdx = d; }
+    }
+    map[i] = bestIdx;
+  }
+  return map;
+})();
 
 const TERRAIN_COLORS = Object.freeze({
   ground: [0.24, 0.34, 0.21, 1.0],
@@ -16,18 +40,35 @@ const TERRAIN_COLORS = Object.freeze({
   water: [0.14, 0.31, 0.48, 1.0],
   lava: [0.76, 0.24, 0.08, 1.0],
   rock: [0.32, 0.32, 0.34, 1.0],
+  stone: [0.39, 0.40, 0.42, 1.0],
+  stoneAlt: [0.34, 0.35, 0.38, 1.0],
   metal: [0.36, 0.40, 0.46, 1.0],
 });
 
-// Pick a deterministic subtle terrain color variation per hex tile so grassy fields look patchy.
+// Pick a deterministic subtle terrain color variation per hex tile, brightened gently by elevation.
 function terrainColor(tile) {
-  if (tile.terrain !== 'ground') {
-    return TERRAIN_COLORS[tile.terrain] || TERRAIN_COLORS.ground;
+  let base;
+  if (tile.terrain === 'stone') {
+    const hash = Math.abs((tile.q * 73856093) ^ (tile.r * 19349663)) % 5;
+    base = hash <= 1 ? TERRAIN_COLORS.stoneAlt : TERRAIN_COLORS.stone;
+  } else if (tile.terrain !== 'ground') {
+    base = TERRAIN_COLORS[tile.terrain] || TERRAIN_COLORS.ground;
+  } else {
+    const hash = Math.abs((tile.q * 73856093) ^ (tile.r * 19349663)) % 11;
+    if (hash <= 1) base = TERRAIN_COLORS.groundPatch;
+    else if (hash % 2 === 0) base = TERRAIN_COLORS.groundAlt;
+    else base = TERRAIN_COLORS.ground;
   }
-  const hash = Math.abs((tile.q * 73856093) ^ (tile.r * 19349663)) % 11;
-  if (hash <= 1) return TERRAIN_COLORS.groundPatch;
-  if (hash % 2 === 0) return TERRAIN_COLORS.groundAlt;
-  return TERRAIN_COLORS.ground;
+  const elev = tile.elevation ?? 1;
+  if (elev <= 1 || tile.terrain === 'water' || tile.terrain === 'lava') return base;
+  // Slightly lift higher terraces so elevation steps read cleanly at a glance.
+  const boost = 1.0 + (elev - 1) * 0.085;
+  return [
+    Math.min(1.0, base[0] * boost),
+    Math.min(1.0, base[1] * boost),
+    Math.min(1.0, base[2] * boost),
+    base[3],
+  ];
 }
 
 // Return the 6 pointy-top corner points of a hex centered at (cx, cz) in clockwise order from +Y.
@@ -40,37 +81,167 @@ export function hexCornersXZ(cx, cz, radius = HEX_RADIUS * 0.96) {
   return pts;
 }
 
-// Build flat-shaded hex slab vertex data matching MODEL_WGSL (9 floats/vertex).
+// Deterministic tiny low-poly micro-undulation keyed by exact integer sum of the 3 meeting hex coordinates
+// (qA + qB + qC, rA + rB + rC) so all 3 meeting hexes compute bit-identical heights with zero floating-point drift.
+function groundVertexRipple(sumQ, sumR) {
+  let h = Math.imul(sumQ | 0, 374761393) ^ Math.imul(sumR | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  const u = ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  return (u - 0.5) * 0.085;
+}
+
+// Compute the shared outer corner Y height for tile's cornerIdx using symmetric connected-component
+// averaging across the 3 hexes meeting at that vertex (edge exists iff both are land >= 1 and |dElev| <= 1).
+// Guarantees cornerY(A) === cornerY(B) on EVERY walkable d0/d1 land edge (zero seams/tears on 1-2-3 hills or 1-2-4 cliffs).
+function computeCornerY(tileMap, tile, cornerIdx) {
+  const elev = tile.elevation ?? 1;
+  const tileY = (t) => elevationToY(t.elevation ?? 1) + (t.terrain === 'pad' ? 0.03 : 0.0);
+  if (elev <= 0) return tileY(tile);
+
+  const dirPrev = HEX_DIRS[EDGE_TO_DIR_INDEX[(cornerIdx + 5) % 6]];
+  const dirCurr = HEX_DIRS[EDGE_TO_DIR_INDEX[cornerIdx]];
+  const qA = tile.q + dirPrev[0];
+  const rA = tile.r + dirPrev[1];
+  const qB = tile.q + dirCurr[0];
+  const rB = tile.r + dirCurr[1];
+  const nA = tileMap.get(hexKey(qA, rA));
+  const nB = tileMap.get(hexKey(qB, rB));
+
+  const canLink = (t1, t2) => {
+    if (!t1 || !t2) return false;
+    const e1 = t1.elevation ?? 1;
+    const e2 = t2.elevation ?? 1;
+    return e1 >= 1 && e2 >= 1 && Math.abs(e1 - e2) <= 1;
+  };
+
+  const linkSelfA = canLink(tile, nA);
+  const linkSelfB = canLink(tile, nB);
+  const linkAB = canLink(nA, nB);
+
+  // Connected component of tile within the 3-hex triangle {tile, nA, nB}:
+  // e.g. in {1, 2, 3}, tile 1 reaches tile 3 transitively through tile 2 so all 3 weld seamlessly.
+  const inA = linkSelfA || (linkSelfB && linkAB);
+  const inB = linkSelfB || (linkSelfA && linkAB);
+
+  let sum = tileY(tile);
+  let count = 1;
+  if (inA) { sum += tileY(nA); count++; }
+  if (inB) { sum += tileY(nB); count++; }
+
+  // Apply shared low-poly vertex ripple only when all 3 meeting hexes belong to the same connected natural-land component.
+  const isRippled = (t) => t && (t.terrain === 'ground' || t.terrain === 'stone' || t.terrain === 'rock');
+  const fullNaturalTri = count === 3 && isRippled(tile) && isRippled(nA) && isRippled(nB);
+  const ripple = fullNaturalTri ? groundVertexRipple(tile.q + qA + qB, tile.r + rA + rB) : 0.0;
+  return (sum / count) + ripple;
+}
+
+// Build elevation-aware flat-shaded hex terrain geometry (9 floats/vertex matching MODEL_WGSL).
+// Each land hex keeps a flat inner cap for bases/mobs surrounded by a wide ~31 deg sloped apron
+// that welds seamlessly across d1 neighbors while sheer d2+ cliffs and water drops render vertical rock faces.
 export function buildHexTerrainGeometry(tileMap, hexFill = 0.965) {
   const verts = [];
   const pushVert = (x, y, z, col) => {
     verts.push(x, y, z, col[0], col[1], col[2], col[3], 0.0, 0.0);
   };
-  const slabDepth = 0.26;
+  const slabBottom = elevationToY(0) - 0.55;
+  const capScale = 0.58;
+  const cliffColBase = [0.34, 0.33, 0.31, 1.0];
+  const cornerY = new Float32Array(6);
 
   for (const tile of tileMap.values()) {
     const [cx, cz] = hexToWorld(tile.q, tile.r, HEX_RADIUS);
+    const elev = tile.elevation ?? 1;
     const col = terrainColor(tile);
-    const sideCol = [col[0] * 0.62, col[1] * 0.62, col[2] * 0.62, 1.0];
-    const corners = hexCornersXZ(cx, cz, HEX_RADIUS * hexFill);
-    const topY = tile.terrain === 'pad' ? 0.03 : 0.0;
+    const sideCol = [col[0] * 0.64, col[1] * 0.64, col[2] * 0.64, 1.0];
+    const slopeCol = [
+      Math.min(1.0, col[0] * 0.95 + 0.02),
+      Math.min(1.0, col[1] * 0.96 + 0.015),
+      Math.min(1.0, col[2] * 0.91 + 0.01),
+      1.0,
+    ];
+    const outerR = HEX_RADIUS * hexFill;
+    const corners = hexCornersXZ(cx, cz, outerR);
+    const innerCorners = hexCornersXZ(cx, cz, outerR * capScale);
+    const topY = elevationToY(elev)
+      + (tile.terrain === 'pad' ? 0.03 : 0.0)
+      + (tile.terrain === 'rock' ? (elev >= 4 ? 0.30 : 0.18) : 0.0);
 
     for (let i = 0; i < 6; i++) {
+      cornerY[i] = computeCornerY(tileMap, tile, i);
+    }
+
+    for (let i = 0; i < 6; i++) {
+      const nextI = (i + 1) % 6;
       const a = corners[i];
-      const b = corners[(i + 1) % 6];
-      // CCW upward-facing top triangle: center -> b -> a.
-      pushVert(cx, topY, cz, col);
-      pushVert(b[0], topY, b[1], col);
-      pushVert(a[0], topY, a[1], col);
+      const b = corners[nextI];
+      const aIn = innerCorners[i];
+      const bIn = innerCorners[nextI];
+      const yA = cornerY[i];
+      const yB = cornerY[nextI];
 
-      // Outward-facing side quad: (aTop, bTop, aBot) + (bTop, bBot, aBot).
-      pushVert(a[0], topY, a[1], sideCol);
-      pushVert(b[0], topY, b[1], sideCol);
-      pushVert(a[0], -slabDepth, a[1], sideCol);
+      const isSloped = Math.abs(yA - topY) > 1e-4 || Math.abs(yB - topY) > 1e-4;
+      if (isSloped) {
+        // Level inner cap wedge (keeps hex center flat for buildings and standing squads).
+        pushVert(cx, topY, cz, col);
+        pushVert(bIn[0], topY, bIn[1], col);
+        pushVert(aIn[0], topY, aIn[1], col);
 
-      pushVert(b[0], topY, b[1], sideCol);
-      pushVert(b[0], -slabDepth, b[1], sideCol);
-      pushVert(a[0], -slabDepth, a[1], sideCol);
+        // Smooth wide hillside apron from flat inner cap out to shared d1 corners.
+        pushVert(aIn[0], topY, aIn[1], slopeCol);
+        pushVert(bIn[0], topY, bIn[1], slopeCol);
+        pushVert(a[0], yA, a[1], slopeCol);
+
+        pushVert(bIn[0], topY, bIn[1], slopeCol);
+        pushVert(b[0], yB, b[1], slopeCol);
+        pushVert(a[0], yA, a[1], slopeCol);
+      } else {
+        // Perfectly flat wedge: single upward triangle keeps vertex count lean on plains and water.
+        pushVert(cx, topY, cz, col);
+        pushVert(b[0], topY, b[1], col);
+        pushVert(a[0], topY, a[1], col);
+      }
+
+      const dir = HEX_DIRS[EDGE_TO_DIR_INDEX[i]];
+      const neighbor = tileMap.get(hexKey(tile.q + dir[0], tile.r + dir[1]));
+      if (!neighbor) {
+        // Outer map perimeter skirt.
+        pushVert(a[0], yA, a[1], sideCol);
+        pushVert(b[0], yB, b[1], sideCol);
+        pushVert(a[0], slabBottom, a[1], sideCol);
+
+        pushVert(b[0], yB, b[1], sideCol);
+        pushVert(b[0], slabBottom, b[1], sideCol);
+        pushVert(a[0], slabBottom, a[1], sideCol);
+      } else {
+        const nElev = neighbor.elevation ?? 1;
+        // Across edge i, neighbor's matching corners are (i+4)%6 at a and (i+3)%6 at b.
+        const nYA = computeCornerY(tileMap, neighbor, (i + 4) % 6);
+        const nYB = computeCornerY(tileMap, neighbor, (i + 3) % 6);
+        if (yA > nYA + 1e-4 || yB > nYB + 1e-4) {
+          const lowA = Math.min(yA, nYA);
+          const lowB = Math.min(yB, nYB);
+          const diff = elev - nElev;
+          const dropCol = (diff >= 2 || nElev === 0) ? cliffColBase : sideCol;
+          pushVert(a[0], yA, a[1], dropCol);
+          pushVert(b[0], yB, b[1], dropCol);
+          pushVert(a[0], lowA, a[1], dropCol);
+
+          pushVert(b[0], yB, b[1], dropCol);
+          pushVert(b[0], lowB, b[1], dropCol);
+          pushVert(a[0], lowA, a[1], dropCol);
+        } else if (hexFill < 0.999) {
+          // Subtle bevel lip between equal-elevation tiles when hexFill leaves a visible seam gap.
+          const lipBotA = yA - 0.14;
+          const lipBotB = yB - 0.14;
+          pushVert(a[0], yA, a[1], sideCol);
+          pushVert(b[0], yB, b[1], sideCol);
+          pushVert(a[0], lipBotA, a[1], sideCol);
+
+          pushVert(b[0], yB, b[1], sideCol);
+          pushVert(b[0], lipBotB, b[1], sideCol);
+          pushVert(a[0], lipBotA, a[1], sideCol);
+        }
+      }
     }
   }
   return new Float32Array(verts);
