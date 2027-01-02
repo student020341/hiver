@@ -5,26 +5,30 @@ See [ideas/factions.md](../ideas/factions.md) for faction identity and lore.
 
 ---
 
-## 1. Now (Next Session)
-Mount the **`proto/logistics`** sandbox (pure core modules are already implemented and Node-tested):
-- [x] Pure **`core/brain-queue.js`** + `tests/brain-queue.test.mjs` (2-lane rollover, next-frame overage carry-over, `bgFloor`, jittered retry: `0.15-0.4s` high / `1.0-2.0s` background).
-- [x] Pure **`core/zones.js`** + `tests/zones.test.mjs` (autonomous vs. draft, gather/haul/combat marks, persisted per-unit-type `['combat', 'haul', 'gather']` cards + `priorityEpoch`, partial-cargo rule, `stored` + `incomingReserved` furthest-first redirects).
-- [ ] Mount **`sandbox/scenarios/proto/logistics.json`** using `assets/proto/scout.json`, `assets/proto/base.json`, and tinted `assets/world/loose.json` (blue = crystal, orange-brown = meat) + minimal `Tab` priority drawer (`Apply Now` button).
+## 1. Now (M5 — Procgen, Elevation & Multi-Map Hub)
+**M1, M2, M3, and M4 are complete** on the `proto` branch:
+- **M1:** Clean engine split, de-Zergified `core/`, `core/picking.js`, `core/viewport.js`, `game/data/proto.js`.
+- **M2:** Cached clearance-aware hex flow fields & flat spatial-grid steering in `core/steering.js` + `test/steering`.
+- **M3:** Pure headless `game/logistics.js`, thin `proto/logistics` sandbox (marks, `Tab` priority drawer, redirects, respawn loops, base building), and `tests/logistics.test.mjs`.
+- **M4:** Pure `core/hex.js` (`hexLine`), `core/piles.js` (budgeted decay + pile merging), Named Waypoints & Patrol Routes in `core/zones.js`, pure headless `game/combat-sim.js`, horizontal `proto/combat-decay` sandbox (ranged `combatant` + LOS cover, passive/skittish `deer` herds, Red Encampments + Supply Caches on `'red'` brain lane, `Tab` Priorities + Patrols drawer, base training `50C`/`75C`), and `tests/combat-decay.test.mjs`, `tests/patrol.test.mjs`, `tests/piles.test.mjs`.
+
+**M5 (`proto/procgen`, `proto/hub-loop`)** is queued next (brainstorm gate): noise-based `0–4` terrain elevation, cliff flow fields, high-ground LOS, Hub `freeDebt` floor, and multi-map active expeditions.
 
 ---
 
-## 2. Near-Term — Sandbox Scenario Ladder
-Every feature begins in an isolated sandbox driving reusable `core/` modules directly into the full game.
+## 2. Near-Term — Milestone Ladder (M1–M7) & 3-Tier Scale
+Every feature begins in an isolated sandbox composing `core/viewport.js` + `core/` + `game/`.
 Asset layout: `assets/<faction>/<unit>.json` for faction assets; `assets/world/<item>.json` for neutral props/resources.
 
-| # | Sandbox | Status | Models Needed | Reusable Systems Proved |
+| # | Milestone | Sandbox / Focus | Status | Reusable Systems & Brainstorm Gate |
 | :--- | :--- | :--- | :--- | :--- |
-| **1** | `test/steering` (`proto/steering`) | **Done** | `proto/scout.json`, `proto/base.json` | Snug hex grid, clearance BFS, soft separation, `core/input-router.js`, `core/control-groups.js` (`Ctrl+1-9`, `1-9`, 2× center). |
-| **2** | `proto/logistics` | **Next** | `world/loose.json` *(on disk)*, `world/crystal.json` *(optional)* | Per-instance `tint`, `core/brain-queue.js`, `core/zones.js`, partial friendly offload, capacity-aware drop-off & redirects. |
-| **3** | `proto/combat-decay` | Queued | `proto/fighter`, `proto/mob` *(or tinted `proto`)* | Enemy team tinting, HP-threshold flash, combat-mark cargo eject vs. self-defense, carcass loot, periodic **corpse-decay timer**, `freeDebt`. |
-| **4** | `proto/hub-loop` | Queued | *0 new models* | True mid-mission session persistence, partial evac buffer + capped return cutscene, 8-slot Loadout Manager (shortfall check), lean tip rework (adaptive cooldown). |
-| **5** | `scale/war-board` | Queued | *0 new models* (+ far-zoom quad impostors) | `ally`-flagged non-extractable armies, **Generals** (`base > commander > platoon > group`), activity heat map, stacked loupes, Steam Deck perf pass (`4k-10k+`). |
-| **6** | Faction Slices | Later | `phage/*`, `rig/*`, `mono/*` | See Section 3. *(Add lightweight Scale Ratios export to `tools/hangar/` here.)* |
+| **M1** | Clean Engine Split | `core/*`, `game/data/proto.js`, `test/steering` | **Done** | De-Zergified `core/`, `core/picking.js`, `core/viewport.js`, single-pass `packAllInstances`, `assets/world/mineral.json`. |
+| **M2** | Flow Fields & Steering | `test/steering` (`proto/steering`) | **Done** | Cached clearance-aware flow fields with configurable fair per-faction frame-spread builds (`maxCellsPerFrame`, default `600` in `createSteeringStore`, live budget selector & `Scatter 40 Goals` burst test), mass-weighted separation (`steer.masses`), crowd stress test. |
+| **M3** | Proto Logistics | `proto/logistics` | **Done** | Headless `game/logistics.js` + `core/brain-queue.js` + `core/zones.js`, tinted `world/loose.json` + `world/mineral.json`, `Tab` priority drawer (`Apply Now`), custom box-drag mark painting, respawn groups, base building. |
+| **M4** | Combat, Decay & Patrols | `proto/combat-decay` | **Done** | Ranged `combatant` + LOS (`hexLine`), neutral passive/skittish `deer`, Red Encampments + Supply Caches (`'red'` brain lane), Named Waypoints & Patrol Routes, `core/piles.js` (budgeted decay + pile merging), Base training (`50C`/`75C`), `Tab` Priorities + Patrols drawer. |
+| **M5** | Procgen, Elevation & Multi-Map Hub | `proto/procgen`, `proto/hub-loop` | Queued *(brainstorm gate)* | Noise-based `0–4` terrain elevation (`0`=water/lava, `1`=floor, `2–4`=plateaus) + cliff flow fields + high-ground LOS (playtest height scale before faction traversal); Hub `freeDebt` floor (`1` free scout); multi-map active expeditions (`mapId` incrementing int: `0`=Hub, `1..N`=maps; **Extract/Evac** goes straight to Hub via Evac tile, **Retreat/Fallback** steps back via lowest connected `targetMapId < currentMapId`; 1 natural edge Next-Map tile with 3 persistent rolls + high-cost border-tile reroll action; switch freely between active maps). |
+| **M6** | 3-Tier Scale & War Board | `scale/war-board` | Queued *(brainstorm gate)* | Time-sliced multi-frame flow-field builds, user-configurable active cap + reserve/herd spawner pools, multi-map abstract turns, **Generals** (`base > commander > platoon > group`), quad impostors, heat map, Steam Deck perf pass. |
+| **M7** | Faction Slices | `phage/*`, `rig/*`, `mono/*` | Later *(brainstorm gate)* | Asymmetric faction mechanics + traversal (Rigs lifts/ramps/bridges, Phage creep-ramps/ferries, Monolith 1-mass/elevation fluid bridges, no flyers) + Scale Ratios export in `tools/hangar/`. |
 
 ---
 

@@ -1,11 +1,25 @@
 {
   "scenarios": [
     {
-      "id": "test/steering",
-      "title": "Steering & Clearance Test",
+      "id": "proto/combat-decay",
+      "title": "Proto Combat, Decay & Patrols",
       "status": "playable",
       "tier": "dev",
-      "description": "18 proto Scouts funnel through a 2-Base corridor."
+      "description": "Horizontal combat arena with ranged LOS cover, passive/skittish deer herds, Red Encampments with Supply Caches, named patrol routes, corpse decay, and pile merging."
+    },
+    {
+      "id": "proto/logistics",
+      "title": "Proto Logistics & Autonomy",
+      "status": "playable",
+      "tier": "dev",
+      "description": "Autonomous scouts, RimWorld marks, persisted priorities, capacity-aware redirects, respawn loops, and base building."
+    },
+    {
+      "id": "test/steering",
+      "title": "Steering & Flow Field Test",
+      "status": "playable",
+      "tier": "dev",
+      "description": "Shared cached hex flow fields & swarm stress test through a 2-Base corridor with flanking rocks."
     }
   ]
 }

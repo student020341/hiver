@@ -6,10 +6,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${PORT:-8000}"
 BASE="http://127.0.0.1:${PORT}"
 
-# Open URL in the user's default browser (or Chromium-based fallback).
+# Open URL in the user's default browser (macOS `open`, Linux `xdg-open`, or Chromium fallback).
 open_browser() {
   local url="$1"
-  if command -v xdg-open >/dev/null 2>&1; then
+  if command -v open >/dev/null 2>&1; then
+    open "$url" >/dev/null 2>&1 || true
+  elif command -v xdg-open >/dev/null 2>&1; then
     xdg-open "$url" >/dev/null 2>&1 || true
   elif command -v brave >/dev/null 2>&1; then
     brave "$url" >/dev/null 2>&1 &

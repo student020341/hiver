@@ -1,0 +1,29 @@
+{
+  "id": "proto/logistics",
+  "scene": "proto-logistics",
+  "title": "Proto Logistics & Autonomy",
+  "status": "playable",
+  "tier": "dev",
+  "description": "Autonomous scouts, RimWorld marks, persisted priorities, capacity-aware redirects, respawn loops, and base building.",
+  "biome": "grassy",
+  "disk": {
+    "radius": 9,
+    "terrain": "ground"
+  },
+  "overrides": [
+    { "q": -4, "r": -2, "terrain": "pad" },
+    { "q": 4, "r": 3, "terrain": "pad" }
+  ],
+  "zones": [
+    {
+      "id": "loose-area",
+      "kind": "loose",
+      "cells": [[-6, 4], [-5, 4], [-4, 4], [-5, 5], [-4, 5], [-3, 5], [-6, 5], [-3, 4]]
+    },
+    {
+      "id": "crystal-area",
+      "kind": "harvest",
+      "cells": [[5, -4], [6, -4], [5, -3], [4, -3], [6, -3]]
+    }
+  ]
+}

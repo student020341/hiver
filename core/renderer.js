@@ -350,7 +350,7 @@ export async function createWorldRenderer(canvas, onGpuError = null) {
       if (floats.length > 0) device.queue.writeBuffer(terrainVbo, 0, floats);
     },
 
-    // Register (or replace) a normalized polyp model under an EntityKind ID with baked scale and brightness.
+    // Register (or replace) a normalized polyp model under a numeric kind ID with baked scale and brightness.
     registerMesh(kind, model, opts = {}) {
       const prev = meshBatches.get(kind);
       if (prev) {

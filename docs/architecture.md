@@ -6,24 +6,32 @@ Zero dependencies, static native ES modules, no build step. Simulation and math 
 
 | Module | Pure? | Responsibility |
 | :--- | :--- | :--- |
-| `ecs.js` | Yes | Struct-of-arrays ECS with auto-doubling pools, SparseSet attachments, `destroyEntity`, and `packInstancesByKind(world, kind, out, tintSet)`. Re-exports `INSTANCE_FLOATS`. |
-| `hex.js` | Yes | Axial hex math (`HEX_RADIUS = 1.0`), `hexToWorld`, `worldToHex`. Terrain uses snug hexes (`hexFill = 1.0`). |
-| `map.js` | Yes | Map JSON validation and tile expansion (`validateMap`, `expandMapTiles`). |
+| `ecs.js` | Yes | Struct-of-arrays ECS with auto-doubling pools (`team`, generic `EntityFlag`/`EntityState`, `ENTITY_KIND_NONE`), SparseSet attachments, `destroyEntity`, `packInstancesByKind`, and single-pass `packAllInstances(world, buffersByKind, tintSet)`. Re-exports `INSTANCE_FLOATS`. |
+| `hex.js` | Yes | Axial hex math (`HEX_RADIUS = 1.0`), `hexToWorld`, `worldToHex`, `hexDistance`, `hexLine` (cube-rounded LOS cell traversal), `hexNeighbors`, `hexDisk`, `hexBfs`. Terrain uses snug hexes (`hexFill = 1.0`). |
+| `map.js` | Yes | Generic map JSON validation and tile expansion (`validateMap`, `expandMapTiles`, `buildZoneLookup`). Validates kind strings against `/^[a-z0-9_-]+$/i`, optional `team`/`resource`/`stored`/`amount`, generic `economy` object, and expanded `ZONE_KINDS` (`staging`, `extract`, `harvest`, `haul`, `combat`, `spawn`, `loose`). |
 | `math.js` | Yes | Vectors, `mat4`, ray unprojection, `projectPoint`, `pickVertexScreen`, `pickTriangle`. |
 | `model.js` | Yes | Normalized model schema (`+Z` forward, up to 4-hop part hierarchy), primitives/transforms (`getPartBounds`, `setPartSize`, `groundPart`, `centerPartAxis`, `deletePart`, `deleteVertices`, `deleteTriangle`), GPU geometry packers. |
 | `camera.js` | Yes | RTS camera state, pan/orbit/zoom, `screenToGround`, view-projection matrices. |
-| `sim.js` | Yes | Gameplay constants (`KIND_METRICS`, `COMBAT_STATS`), bags, threshold damage, carcass conversion, extract/launch payload builders. |
-| `steering.js` | Yes | Clearance-aware hex BFS, spatial-hash mass-weighted soft separation, waypoint queues, progress-timeout settling. |
+| `picking.js` | Yes | Pure world-space radius picking (`pickEntityAtWorld`) and screen-space box selection (`selectEntitiesInScreenBox`) with mobile-over-building preference and custom filter callbacks. |
+| `steering.js` | Yes | Flat typed-array spatial grid (`createFlatSpatialGrid`), obstacle-indexed `createNavGrid`, LRU-cached hex flow fields with configurable fair per-faction frame-spread builds (`createFlowFieldCache`, `requestField`, `stepBuildBudget`, `setBuildBudget`, `getBuildBudget`, `maxCellsPerFrame`), mass-weighted soft separation, corner recovery, waypoint queues, and `assignGroupFlowGoal` shared routing. |
 | `txlog.js` | Yes | Lightweight transaction log for debugging economy/harvest flows. |
 | `unlocks.js` | Yes | Pure trigger/unlock/highlight/wiki progression engine (`exportState` / `importState`). |
 | `input-router.js` | Yes | Mode stack gatekeeper (`world`, `menu`, `wiki`, future `war-board`); stops overlay key fallthrough to world controls. |
 | `control-groups.js` | Yes | Slots `1-9` with dead-entity pruning, merge, centroid lookup, and double-tap tracker. |
 | `brain-queue.js` | Yes | Per-faction 2-lane decision queue with next-frame overage carry-over, spare-capacity rollover, `bgFloor`, and lane-specific jittered retry (`0.15-0.4s` high / `1.0-2.0s` bg). |
-| `zones.js` | Yes | Autonomous vs. draft state, gather/haul/combat marks, persisted per-unit-type priority cards (`priorityEpoch`), partial-cargo rule, and `stored` + `incomingReserved` deposit reservations (furthest-first redirect). |
+| `zones.js` | Yes | Autonomous vs. draft state, gather/haul/combat marks, persisted per-unit-type priority cards (`priorityEpoch`), partial-cargo rule, `stored` + `incomingReserved` deposit reservations (furthest-first redirect), and Named Waypoints & Patrol Routes (`loop`/`ping-pong`, `unitCap`, leash, `advancePatrolCursor`, `shouldPatrolEngage`, pinned `assignUnitsToPatrol`). |
+| `piles.js` | Yes | Budgeted round-robin spatial pile merging (dynamic loose drops & settled corpses, never static nodes) and corpse decay system (cargo-first harvesting, initial grace → proportional decay step → floor grace → auto-expiry spilling intact cargo). |
 | `shader.js` | WGSL | Shared `MODEL_WGSL`, `LINE_WGSL`, `MARKER_WGSL`; exports `INSTANCE_FLOATS = 12`. |
 | `renderer.js` | GPU | WebGPU instanced world renderer (hex terrain, scaled model meshes, line/health-arc overlays). |
 | `input.js` | DOM | Browser listener wrapper; supports `rightClickOnDown`, `onRawKey` (for modifiers like `Ctrl+1-9`), and `isWorldActive` (freezes camera axes while menus are open). |
+| `viewport.js` | DOM/GPU | Reusable RTS viewport harness composing renderer, camera, input router, input controller, control groups, picking, and rAF loop with feature flags (`boxSelect`, `controlGroups`, `orbit`, `zoom`, `rightClickOnDown`) and custom box-drag overrides (`isCustomBoxDrag` / `onCustomBoxEnd`). |
 | `db.js` | DOM | Minimal `IndexedDB` key-value wrapper (`StorageDB`). |
+
+## Game Data Layer (`game/`)
+Game-specific enums, stats, tints, and rules stay strictly outside `core/`:
+- `game/data/proto.js` — `ProtoKind` (`SCOUT`, `BASE`, `CRYSTAL`, `LOOSE`, `COMBATANT`, `DEER`, `CORPSE`, `SUPPLY_CACHE`), `ResourceKind`, `RESOURCE_TINTS`, `TEAM_TINTS`, `PROTO_ARCHETYPES`, `getProtoArchetype`, `protoKindFromName`, `getProtoRadius`, `getProtoMass`.
+- `game/logistics.js` — Pure headless M3 logistics simulation backing `proto/logistics`.
+- `game/combat-sim.js` — Pure headless M4 simulation backing `proto/combat-decay`: ranged combat with `hexLine`/obstacle LOS, 20% HP flash, neutral deer herding/flee/respawn, Red Encampments + Supply Caches on isolated `'red'` brain-queue lane, named & drafted patrols, base training (`50C`/`75C`), corpse decay, and budgeted pile merging.
 
 ## GPU Instance Buffer Layout (`INSTANCE_FLOATS = 12`, 48 bytes)
 
@@ -62,9 +70,8 @@ Keep keys prefixed per app so sibling projects on the same origin never collide:
 - Polyp v2 draft state: `polyp-v2:autosave:v1`, `polyp-v2:active-lib-id:v1`
 
 ## Asset & Tool Layout
-- `assets/<faction>/<unit>.json` — Faction models (starting with `assets/proto/scout.json`, `assets/proto/base.json`).
-- `assets/world/<item>.json` — Neutral shared props & drops (`assets/world/loose.json`).
-- `assets/*.json` — Legacy demo models retained so `game/` stays playable.
+- `assets/<faction>/<unit>.json` — Faction models (`assets/proto/scout.json`, `assets/proto/combatant.json`, `assets/proto/base.json`).
+- `assets/world/<item>.json` — Neutral shared props & drops (`assets/world/deer.json`, `assets/world/loose.json`, `assets/world/mineral.json`).
 - `tools/polyp-v2/` — Active simplified mutation modeler (`tools/polyp/` kept as v1 reference).
 - `tools/hangar/` — Read-only `polyp_db` staging, posing, keyframe timeline, and clip recorder.
-- **Note on scale:** Game scale stays in `core/sim.js` (`KIND_METRICS`) relative to `HEX_RADIUS = 1.0`, not inside `polyp` or `polyp_db`.
+- **Note on scale:** Game scale stays in `game/data/*.js` (e.g., `PROTO_ARCHETYPES`) relative to `HEX_RADIUS = 1.0`, not inside `core/`, `polyp`, or `polyp_db`.

@@ -12,7 +12,7 @@ import {
   computeGroupCentroid,
   createDoubleTapTracker,
 } from '../core/control-groups.js';
-import { EntityKind, EntityFlag, createWorld, spawnEntity, destroyEntity } from '../core/ecs.js';
+import { EntityFlag, createWorld, spawnEntity, destroyEntity } from '../core/ecs.js';
 
 // 1. Mode gatekeeper prevents overlay keys from falling through to world.
 {
@@ -56,9 +56,9 @@ import { EntityKind, EntityFlag, createWorld, spawnEntity, destroyEntity } from 
 // 2. Control groups assign, recall, merge, prune dead entities, and compute centroid.
 {
   const w = createWorld(8);
-  const a = spawnEntity(w, { kind: EntityKind.DRONE, flags: EntityFlag.MOBILE, x: 0, y: 0, z: 0 });
-  const b = spawnEntity(w, { kind: EntityKind.DRONE, flags: EntityFlag.MOBILE, x: 2, y: 0, z: 4 });
-  const c = spawnEntity(w, { kind: EntityKind.DRONE, flags: EntityFlag.MOBILE, x: 6, y: 0, z: 0 });
+  const a = spawnEntity(w, { kind: 1, flags: EntityFlag.MOBILE, x: 0, y: 0, z: 0 });
+  const b = spawnEntity(w, { kind: 1, flags: EntityFlag.MOBILE, x: 2, y: 0, z: 4 });
+  const c = spawnEntity(w, { kind: 1, flags: EntityFlag.MOBILE, x: 6, y: 0, z: 0 });
 
   const groups = createControlGroups();
   assert.deepEqual(assignControlGroup(groups, 1, [a, b, a], w), [a, b]);

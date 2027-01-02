@@ -4,24 +4,16 @@
 import { INSTANCE_FLOATS } from './shader.js';
 export { INSTANCE_FLOATS };
 
-export const EntityKind = Object.freeze({
-  NONE: 0,
-  DRONE: 1,
-  HIVE: 2,
-  CRYSTAL: 3,
-  LINGER: 4,
-  DEER: 5,
-});
+export const ENTITY_KIND_NONE = 0;
 
 export const EntityFlag = Object.freeze({
   SELECTED: 1 << 0,
   MOBILE: 1 << 1,
   BUILDING: 1 << 2,
   HARVESTABLE: 1 << 3,
-  // Tracks unpaid floor units/morphs so freebies never mint refunded minerals
-  // while paid units always refund immediately without premature buyouts.
-  FREE_BASE: 1 << 4,
-  FREE_MORPH: 1 << 5,
+  LOOSE: 1 << 4,
+  FREE_BASE: 1 << 5,
+  FREE_MORPH: 1 << 6,
 });
 
 export const EntityState = Object.freeze({
@@ -29,10 +21,10 @@ export const EntityState = Object.freeze({
   MOVE: 1,
   HARVEST: 2,
   RETURN: 3,
-  MORPHING: 4,
-  ABSORB: 5,
-  ATTACK: 6,
-  OFFLOAD: 7,
+  ATTACK: 4,
+  OFFLOAD: 5,
+  BUILD: 6,
+  EVAC: 7,
 });
 
 // Resize a TypedArray to newCap while preserving existing contents.
@@ -137,6 +129,7 @@ export function createWorld(initialCap = 1024) {
     alive: new Uint8Array(cap),
     gen: new Uint16Array(cap),
     kind: new Uint8Array(cap),
+    team: new Uint8Array(cap),
     flags: new Uint16Array(cap),
 
     // Continuous world transforms (+Y up, +Z forward).
@@ -182,7 +175,7 @@ export function growWorld(world, minCap = world.cap * 2) {
   if (nextCap === world.cap) return world.cap;
 
   const poolKeys = [
-    'alive', 'gen', 'kind', 'flags',
+    'alive', 'gen', 'kind', 'team', 'flags',
     'x', 'y', 'z', 'angle',
     'vx', 'vz', 'targetX', 'targetZ', 'targetId', 'targetGen',
     'state', 'cargo', 'stored', 'timer',
@@ -213,7 +206,8 @@ export function spawnEntity(world, opts = {}) {
 
   world.alive[id] = 1;
   world.aliveCount++;
-  world.kind[id] = opts.kind ?? EntityKind.NONE;
+  world.kind[id] = opts.kind ?? ENTITY_KIND_NONE;
+  world.team[id] = opts.team ?? 0;
   world.flags[id] = opts.flags ?? 0;
 
   world.x[id] = opts.x ?? 0;
@@ -265,7 +259,8 @@ export function destroyEntity(world, id) {
   if (id < 0 || id >= world.highWater || world.alive[id] === 0) return false;
   world.alive[id] = 0;
   world.gen[id] = (world.gen[id] + 1) & 0xffff;
-  world.kind[id] = EntityKind.NONE;
+  world.kind[id] = ENTITY_KIND_NONE;
+  world.team[id] = 0;
   world.flags[id] = 0;
   world.targetId[id] = -1;
   world.targetGen[id] = 0;
@@ -277,6 +272,31 @@ export function destroyEntity(world, id) {
   return true;
 }
 
+// Write a single entity's 12-float instance record into out at the given instance slot.
+function writeInstanceSlot(world, id, out, slot, tintSet) {
+  const base = slot * INSTANCE_FLOATS;
+  out[base] = world.x[id];
+  out[base + 1] = world.y[id];
+  out[base + 2] = world.z[id];
+  out[base + 3] = world.angle[id];
+  out[base + 4] = world.moveAmt[id];
+  out[base + 5] = world.atkAmt[id];
+  out[base + 6] = world.hurtAmt[id];
+  out[base + 7] = world.phase[id];
+  const tint = tintSet ? tintSet.get(id) : null;
+  if (tint) {
+    out[base + 8] = tint[0];
+    out[base + 9] = tint[1];
+    out[base + 10] = tint[2];
+    out[base + 11] = tint[3] ?? 1;
+  } else {
+    out[base + 8] = 1;
+    out[base + 9] = 1;
+    out[base + 10] = 1;
+    out[base + 11] = 1;
+  }
+}
+
 // Pack active entities of a given kind into a flat 12-float-per-instance buffer matching core/shader.js:
 // [x, y, z, angle, moveAmt, atkAmt, hurtAmt, phase, tintR, tintG, tintB, tintA].
 // Optional tintSet maps entity id -> [r, g, b, a] (defaults to white [1, 1, 1, 1]).
@@ -285,28 +305,31 @@ export function packInstancesByKind(world, kind, out, tintSet = null) {
   let count = 0;
   for (let i = 0; i < world.highWater && count < maxInstances; i++) {
     if (world.alive[i] === 0 || world.kind[i] !== kind) continue;
-    const base = count * INSTANCE_FLOATS;
-    out[base] = world.x[i];
-    out[base + 1] = world.y[i];
-    out[base + 2] = world.z[i];
-    out[base + 3] = world.angle[i];
-    out[base + 4] = world.moveAmt[i];
-    out[base + 5] = world.atkAmt[i];
-    out[base + 6] = world.hurtAmt[i];
-    out[base + 7] = world.phase[i];
-    const tint = tintSet ? tintSet.get(i) : null;
-    if (tint) {
-      out[base + 8] = tint[0];
-      out[base + 9] = tint[1];
-      out[base + 10] = tint[2];
-      out[base + 11] = tint[3] ?? 1;
-    } else {
-      out[base + 8] = 1;
-      out[base + 9] = 1;
-      out[base + 10] = 1;
-      out[base + 11] = 1;
-    }
+    writeInstanceSlot(world, i, out, count, tintSet);
     count++;
   }
   return count;
+}
+
+// Pack all alive entities into per-kind Float32Array buffers in a single world pass.
+// buffersByKind is a Map<kind, Float32Array>; returns a Map<kind, number> of packed counts.
+export function packAllInstances(world, buffersByKind, tintSet = null) {
+  const counts = new Map();
+  const caps = new Map();
+  for (const [kind, buf] of buffersByKind) {
+    counts.set(kind, 0);
+    caps.set(kind, Math.floor(buf.length / INSTANCE_FLOATS));
+  }
+
+  for (let i = 0; i < world.highWater; i++) {
+    if (world.alive[i] === 0) continue;
+    const kind = world.kind[i];
+    const out = buffersByKind.get(kind);
+    if (!out) continue;
+    const count = counts.get(kind);
+    if (count >= caps.get(kind)) continue;
+    writeInstanceSlot(world, i, out, count, tintSet);
+    counts.set(kind, count + 1);
+  }
+  return counts;
 }

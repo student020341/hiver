@@ -3,15 +3,15 @@
 Zero-dependency WebGPU colony RTS / extraction prototype built with plain static ES modules (no bundler, no build step).
 
 ## Quick Handoff — Where We Left Off
-- **Last completed milestone:**
-  - `tools/polyp-v2/` — mutation modeler with `Model / Part / Vert / Brush / Face` (`1-5`), `Shift+Click` face multi-select, `Delete`/`Backspace` (no confirm, undoable), `V` vertex snapping, `New` button, `Box` at 12 tris, and `Transform (T)` drawer with flush stacking.
-  - `tools/hangar/` — staging & clip recorder with exact mesh-triangle raycast picking (`hitInstanceMesh`).
-  - `sandbox/` — trimmed to `test/steering` running `assets/proto/scout.json` and `assets/proto/base.json` (snug hexes, 2 static bases, 18 mobile scouts).
-  - `core/` — added `input-router.js` (mode stack gatekeeper), `control-groups.js` (`Ctrl+1-9`, `1-9`, 2× center), `brain-queue.js` (2-lane + next-frame overage + rollover + lane-specific jitter), `zones.js` (autonomous/draft, marks, persisted per-unit-type priorities, deposit reservations), and per-instance RGBA `tint` (`INSTANCE_FLOATS = 12`) across all renderers and scenes.
+- **Completed milestones (`M1`, `M2`, `M3`, `M4` on `proto` branch):**
+  - **`M1` — Clean Engine Split:** Removed legacy Zerg demo files, generalized `core/` (100% game-agnostic), added `core/picking.js`, `core/viewport.js`, `game/data/proto.js`, and preserved `assets/world/mineral.json` + `assets/world/loose.json`.
+  - **`M2` — Cached Flow Fields & Steering:** Upgraded `core/steering.js` to cached clearance-aware hex flow fields with LRU reuse, flat spatial-grid separation, and obstacle-version invalidation; stress-tested in `test/steering`.
+  - **`M3` — Proto Logistics & Autonomy:** Added pure headless `game/logistics.js` (flow-field routing, `core/brain-queue.js`, `core/zones.js`, reservations/furthest-first redirects, respawn groups, base building), thin `sandbox/scenes/proto-logistics.js` (`proto/logistics` with custom box-drag mark painting, `Tab` priority drawer persisted in `localStorage` with `Apply Now`, build-site preview & progress arc), and `tests/logistics.test.mjs`.
+  - **`M4` — Combat, Decay, Patrols & Encampments:** Added `core/hex.js` (`hexLine`), `core/piles.js` (budgeted corpse decay + spatial pile merging), Named Waypoints & Patrol Routes in `core/zones.js`, pure headless `game/combat-sim.js`, horizontal `proto/combat-decay` scenario + thin `sandbox/scenes/proto-combat-decay.js` (ranged LOS combat, tracers, HP rings, deer herds, Red Encampments + Supply Caches on `'red'` brain lane, `Tab` Priorities + Patrols drawer, base training), and `tests/combat-decay.test.mjs` / `tests/patrol.test.mjs` / `tests/piles.test.mjs`.
 - **Assets on disk:**
-  - New structure: `assets/proto/scout.json`, `assets/proto/base.json`, `assets/world/loose.json` (white 1×1×1 box, target `0.1` scale).
-  - Legacy demo assets kept intact at `assets/*.json` so `game/` stays playable.
-- **Immediate next slice:** Mount the **`proto/logistics`** sandbox using the already-implemented & Node-tested `core/brain-queue.js` + `core/zones.js` with `proto/scout`, `proto/base`, and tinted `world/loose.json` (optional `world/crystal.json` can drop in anytime).
+  - `assets/proto/scout.json`, `assets/proto/combatant.json`, `assets/proto/base.json`.
+  - `assets/world/deer.json`, `assets/world/loose.json`, `assets/world/mineral.json`.
+- **Immediate next slice (`M5` — brainstorm gate):** **`M5: proto/procgen` & `proto/hub-loop`** (noise-based `0–4` terrain elevation, cliff flow fields, high-ground LOS, Hub `freeDebt` floor, multi-map expeditions).
 
 ## Navigation
 - [roadmap.md](./roadmap.md) — Three-horizon roadmap (**Now**, **Near-Term**, **Long-Term**) and the 6-step Sandbox Ladder.

@@ -13,6 +13,47 @@
 
 export const DEFAULT_JOB_ORDER = Object.freeze(['combat', 'haul', 'gather']);
 
+// Advance a patrol cursor ({ index, dir }) along a route in 'loop' or 'ping-pong' mode.
+export function advancePatrolCursor(route, cursor) {
+  const len = route && Array.isArray(route.waypointIds) ? route.waypointIds.length : 0;
+  if (len <= 1) return { index: 0, dir: 1 };
+
+  const curIdx = Math.max(0, Math.min(len - 1, cursor?.index ?? 0));
+  let dir = cursor?.dir === -1 ? -1 : 1;
+
+  if (route.mode === 'ping-pong') {
+    let next = curIdx + dir;
+    if (next >= len) {
+      dir = -1;
+      next = curIdx - 1;
+    } else if (next < 0) {
+      dir = 1;
+      next = curIdx + 1;
+    }
+    return { index: next, dir };
+  }
+
+  return { index: (curIdx + 1) % len, dir: 1 };
+}
+
+// Decide whether a patrolling unit should engage a candidate target under aggro & leash rules.
+export function shouldPatrolEngage({
+  targetTeam,
+  attackerTeam,
+  isKillMarked = false,
+  attackedByFriendly = false,
+  distToTarget = Infinity,
+  aggroRadius = 0,
+  distFromRoute = 0,
+  leashRadius = Infinity,
+}) {
+  if (distFromRoute > leashRadius) return false;
+  if (distToTarget > aggroRadius) return false;
+  if (targetTeam === attackerTeam) return false;
+  if (targetTeam === 0) return Boolean(isKillMarked || attackedByFriendly);
+  return true;
+}
+
 // Build a fresh default priority record (uniform across all unit types).
 function makeDefaultPriority() {
   return {
@@ -24,12 +65,18 @@ function makeDefaultPriority() {
 // Create the zone / directive / priority / reservation state store.
 export function createZonesStore() {
   const draftedSet = new Set(); // entityId (absence = AUTONOMOUS)
-  const marks = new Map(); // targetId -> { targetId, kind: 'gather'|'haul'|'combat', claimantId: -1|entityId }
+  const marks = new Map(); // targetId -> { targetId, kind, maxClaimants, claimants: Set, claimantId }
   const claimsByUnit = new Map(); // entityId -> targetId
   const unitPriorities = new Map(); // unitType -> { order: string[], enabled: Record<string, boolean> }
   const localOverrides = new Map(); // scopeKey -> { order, enabled } (future platoon/group overrides)
   const deposits = new Map(); // baseId -> { baseId, capacity, stored, reservations: Map<unitId, amount> }
   const unitDeposit = new Map(); // unitId -> baseId
+
+  const waypoints = new Map(); // wpId -> { id, name, q, r, x, z }
+  const patrolRoutes = new Map(); // routeId -> { id, name, waypointIds, mode, unitCap, leashRadius, members: Map<unitId, { pinned }> }
+  const unitPatrol = new Map(); // unitId -> routeId
+  let nextWaypointId = 1;
+  let nextRouteId = 1;
 
   let priorityEpoch = 0;
 
@@ -39,12 +86,13 @@ export function createZonesStore() {
     return draftedSet.has(entityId);
   }
 
-  // Mark a unit as DRAFT and immediately release any autonomous mark/base reservations it held.
+  // Mark a unit as DRAFT and immediately release any autonomous mark/base/patrol reservations it held.
   function setDrafted(entityId, drafted = true) {
     if (drafted) {
       draftedSet.add(entityId);
       releaseUnitClaim(entityId);
       releaseDepositReservation(entityId);
+      releasePatrolSlot(entityId);
     } else {
       draftedSet.delete(entityId);
     }
@@ -145,11 +193,22 @@ export function createZonesStore() {
 
   // ---- Gather / Haul / Combat Marks ----
 
-  function setMark(targetId, kind) {
+  // Keep legacy claimantId field synced with the first active member of claimants.
+  function syncClaimantId(rec) {
+    rec.claimantId = rec.claimants.size > 0 ? rec.claimants.values().next().value : -1;
+  }
+
+  function setMark(targetId, kind, opts = {}) {
+    const maxClaimants = Math.max(1, Math.floor(opts.maxClaimants ?? 1));
     const existing = marks.get(targetId);
-    if (existing && existing.kind === kind) return existing;
-    if (existing && existing.claimantId >= 0) claimsByUnit.delete(existing.claimantId);
-    const rec = { targetId, kind, claimantId: -1 };
+    if (existing && existing.kind === kind) {
+      if (opts.maxClaimants !== undefined) existing.maxClaimants = maxClaimants;
+      return existing;
+    }
+    if (existing) {
+      for (const uid of existing.claimants) claimsByUnit.delete(uid);
+    }
+    const rec = { targetId, kind, maxClaimants, claimants: new Set(), claimantId: -1 };
     marks.set(targetId, rec);
     return rec;
   }
@@ -157,7 +216,7 @@ export function createZonesStore() {
   function removeMark(targetId) {
     const rec = marks.get(targetId);
     if (!rec) return false;
-    if (rec.claimantId >= 0) claimsByUnit.delete(rec.claimantId);
+    for (const uid of rec.claimants) claimsByUnit.delete(uid);
     marks.delete(targetId);
     return true;
   }
@@ -165,9 +224,11 @@ export function createZonesStore() {
   function claimMark(unitId, targetId) {
     const rec = marks.get(targetId);
     if (!rec) return false;
-    if (rec.claimantId >= 0 && rec.claimantId !== unitId) return false;
+    if (rec.claimants.has(unitId)) return true;
+    if (rec.claimants.size >= rec.maxClaimants) return false;
     releaseUnitClaim(unitId);
-    rec.claimantId = unitId;
+    rec.claimants.add(unitId);
+    syncClaimantId(rec);
     claimsByUnit.set(unitId, targetId);
     return true;
   }
@@ -177,18 +238,98 @@ export function createZonesStore() {
     if (targetId === undefined) return false;
     claimsByUnit.delete(unitId);
     const rec = marks.get(targetId);
-    if (rec && rec.claimantId === unitId) rec.claimantId = -1;
+    if (rec && rec.claimants.delete(unitId)) syncClaimantId(rec);
     return true;
+  }
+
+  function getMarkClaimants(targetId) {
+    const rec = marks.get(targetId);
+    return rec ? [...rec.claimants] : [];
   }
 
   function getOpenMarks(kind = null) {
     const out = [];
     for (const rec of marks.values()) {
-      if (rec.claimantId >= 0) continue;
+      if (rec.claimants.size >= rec.maxClaimants) continue;
       if (kind && rec.kind !== kind) continue;
       out.push(rec);
     }
     return out;
+  }
+
+  // Pick an open mark of kind with the fewest claimants (breaking ties by smallest distanceFn(targetId)).
+  function pickBalancedMark(kind, distanceFn = null) {
+    const open = getOpenMarks(kind);
+    if (open.length === 0) return null;
+    let best = open[0];
+    let bestLoad = best.claimants.size;
+    let bestDist = distanceFn ? distanceFn(best.targetId) : 0;
+    for (let i = 1; i < open.length; i++) {
+      const rec = open[i];
+      const load = rec.claimants.size;
+      if (load < bestLoad) {
+        best = rec;
+        bestLoad = load;
+        bestDist = distanceFn ? distanceFn(rec.targetId) : 0;
+      } else if (load === bestLoad && distanceFn) {
+        const d = distanceFn(rec.targetId);
+        if (d < bestDist) {
+          best = rec;
+          bestDist = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  // Rebalance claimants across marks of kind until maxLoad - minLoad <= 1 (respecting maxClaimants).
+  function rebalanceMarks(kind, distanceFn = null) {
+    const list = [];
+    let totalClaimants = 0;
+    for (const rec of marks.values()) {
+      if (rec.kind === kind) {
+        list.push(rec);
+        totalClaimants += rec.claimants.size;
+      }
+    }
+    if (list.length < 2 || totalClaimants === 0) return [];
+
+    const moved = [];
+    for (let step = 0; step < totalClaimants; step++) {
+      let heaviest = null;
+      let lightest = null;
+      for (let i = 0; i < list.length; i++) {
+        const rec = list[i];
+        const sz = rec.claimants.size;
+        if (sz > 0 && (!heaviest || sz > heaviest.claimants.size)) heaviest = rec;
+        if (sz < rec.maxClaimants && (!lightest || sz < lightest.claimants.size)) lightest = rec;
+      }
+      if (!heaviest || !lightest || heaviest === lightest) break;
+      if (heaviest.claimants.size - lightest.claimants.size <= 1) break;
+
+      let chosenId = -1;
+      let bestDist = Infinity;
+      for (const uid of heaviest.claimants) {
+        if (!distanceFn) {
+          chosenId = uid;
+          break;
+        }
+        const d = distanceFn(uid, lightest.targetId);
+        if (d < bestDist) {
+          bestDist = d;
+          chosenId = uid;
+        }
+      }
+      if (chosenId < 0) break;
+
+      heaviest.claimants.delete(chosenId);
+      syncClaimantId(heaviest);
+      lightest.claimants.add(chosenId);
+      syncClaimantId(lightest);
+      claimsByUnit.set(chosenId, lightest.targetId);
+      moved.push({ unitId: chosenId, fromTargetId: heaviest.targetId, toTargetId: lightest.targetId });
+    }
+    return moved;
   }
 
   // Pick the highest-priority open mark matching unitType's enabled job order.
@@ -299,11 +440,178 @@ export function createZonesStore() {
     return redirected;
   }
 
+  // ---- Named Waypoints & Patrol Routes ----
+
+  function addWaypoint(name, q, r, x, z) {
+    const id = nextWaypointId++;
+    const wp = { id, name: name || `WP ${id}`, q, r, x, z };
+    waypoints.set(id, wp);
+    return wp;
+  }
+
+  function renameWaypoint(id, name) {
+    const wp = waypoints.get(id);
+    if (!wp) return false;
+    wp.name = name;
+    return true;
+  }
+
+  // Delete a waypoint and prune it from all patrol routes that reference it.
+  function removeWaypoint(id) {
+    if (!waypoints.delete(id)) return false;
+    for (const route of patrolRoutes.values()) {
+      route.waypointIds = route.waypointIds.filter((wpId) => wpId !== id);
+    }
+    return true;
+  }
+
+  function getWaypoint(id) {
+    return waypoints.get(id) ?? null;
+  }
+
+  function findWaypointAt(q, r) {
+    for (const wp of waypoints.values()) {
+      if (wp.q === q && wp.r === r) return wp;
+    }
+    return null;
+  }
+
+  function listWaypoints() {
+    return [...waypoints.values()];
+  }
+
+  function createPatrolRoute({ name, waypointIds = [], mode = 'loop', unitCap = 2, leashRadius = 6, enabled = true } = {}) {
+    const id = nextRouteId++;
+    const route = {
+      id,
+      name: name || `Route ${id}`,
+      waypointIds: waypointIds.filter((wpId) => waypoints.has(wpId)),
+      mode: mode === 'ping-pong' ? 'ping-pong' : 'loop',
+      unitCap: Math.max(0, Math.floor(unitCap)),
+      leashRadius: Math.max(0.5, leashRadius),
+      enabled: enabled !== false,
+      members: new Map(),
+    };
+    patrolRoutes.set(id, route);
+    return route;
+  }
+
+  function setPatrolRouteEnabled(id, enabled) {
+    const route = patrolRoutes.get(id);
+    if (!route) return [];
+    const next = Boolean(enabled);
+    route.enabled = next;
+    const released = [];
+    if (!next && route.members.size > 0) {
+      for (const uid of route.members.keys()) {
+        if (unitPatrol.get(uid) === id) unitPatrol.delete(uid);
+        released.push(uid);
+      }
+      route.members.clear();
+    }
+    return released;
+  }
+
+  function updatePatrolRoute(id, patch = {}) {
+    const route = patrolRoutes.get(id);
+    if (!route) return null;
+    if (typeof patch.name === 'string') route.name = patch.name;
+    if (Array.isArray(patch.waypointIds)) {
+      route.waypointIds = patch.waypointIds.filter((wpId) => waypoints.has(wpId));
+    }
+    if (patch.mode === 'loop' || patch.mode === 'ping-pong') route.mode = patch.mode;
+    if (Number.isFinite(patch.unitCap)) route.unitCap = Math.max(0, Math.floor(patch.unitCap));
+    if (Number.isFinite(patch.leashRadius)) route.leashRadius = Math.max(0.5, patch.leashRadius);
+    if (typeof patch.enabled === 'boolean') setPatrolRouteEnabled(id, patch.enabled);
+    return route;
+  }
+
+  function deletePatrolRoute(id) {
+    const route = patrolRoutes.get(id);
+    if (!route) return false;
+    for (const uid of route.members.keys()) {
+      if (unitPatrol.get(uid) === id) unitPatrol.delete(uid);
+    }
+    patrolRoutes.delete(id);
+    return true;
+  }
+
+  function getPatrolRoute(id) {
+    return patrolRoutes.get(id) ?? null;
+  }
+
+  function listPatrolRoutes() {
+    return [...patrolRoutes.values()];
+  }
+
+  function releasePatrolSlot(unitId) {
+    const routeId = unitPatrol.get(unitId);
+    if (routeId === undefined) return false;
+    unitPatrol.delete(unitId);
+    const route = patrolRoutes.get(routeId);
+    if (route) route.members.delete(unitId);
+    return true;
+  }
+
+  function getUnitPatrolRoute(unitId) {
+    return unitPatrol.get(unitId) ?? null;
+  }
+
+  // Fill the first enabled patrol route that has waypoints and an open member slot (non-pinned).
+  function claimOpenPatrolSlot(unitId) {
+    if (unitPatrol.has(unitId)) return unitPatrol.get(unitId);
+    for (const route of patrolRoutes.values()) {
+      if (!route.enabled) continue;
+      if (route.waypointIds.length === 0) continue;
+      if (route.members.size >= route.unitCap) continue;
+      route.members.set(unitId, { pinned: false });
+      unitPatrol.set(unitId, route.id);
+      return route.id;
+    }
+    return null;
+  }
+
+  // Manually assign units (pinned) to a route (auto-enabling it if paused), undrafting and swapping auto-filled first.
+  function assignUnitsToPatrol(routeId, unitIds) {
+    const route = patrolRoutes.get(routeId);
+    if (!route) return { assigned: [], swappedOut: [], newCap: 0 };
+    if (!route.enabled) route.enabled = true;
+
+    const assigned = [];
+    for (let i = 0; i < unitIds.length; i++) {
+      const uid = unitIds[i];
+      setDrafted(uid, false);
+      releasePatrolSlot(uid);
+      route.members.set(uid, { pinned: true });
+      unitPatrol.set(uid, routeId);
+      assigned.push(uid);
+    }
+
+    const swappedOut = [];
+    if (route.members.size > route.unitCap) {
+      const over = route.members.size - route.unitCap;
+      for (const [memberId, meta] of [...route.members.entries()]) {
+        if (swappedOut.length >= over) break;
+        if (!meta.pinned) {
+          route.members.delete(memberId);
+          unitPatrol.delete(memberId);
+          swappedOut.push(memberId);
+        }
+      }
+      if (route.members.size > route.unitCap) {
+        route.unitCap = route.members.size;
+      }
+    }
+
+    return { assigned, swappedOut, newCap: route.unitCap };
+  }
+
   // Clean up all autonomous state when a unit dies or is destroyed.
   function releaseUnitAll(unitId) {
     draftedSet.delete(unitId);
     releaseUnitClaim(unitId);
     releaseDepositReservation(unitId);
+    releasePatrolSlot(unitId);
   }
 
   return {
@@ -323,6 +631,9 @@ export function createZonesStore() {
     claimMark,
     releaseUnitClaim,
     getOpenMarks,
+    getMarkClaimants,
+    pickBalancedMark,
+    rebalanceMarks,
     pickNextMark,
     registerDeposit,
     getIncomingReserved,
@@ -331,6 +642,22 @@ export function createZonesStore() {
     releaseDepositReservation,
     findDepositTarget,
     updateDepositStored,
+    addWaypoint,
+    renameWaypoint,
+    removeWaypoint,
+    getWaypoint,
+    findWaypointAt,
+    listWaypoints,
+    createPatrolRoute,
+    setPatrolRouteEnabled,
+    updatePatrolRoute,
+    deletePatrolRoute,
+    getPatrolRoute,
+    listPatrolRoutes,
+    claimOpenPatrolSlot,
+    assignUnitsToPatrol,
+    releasePatrolSlot,
+    getUnitPatrolRoute,
     releaseUnitAll,
   };
 }

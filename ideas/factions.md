@@ -4,12 +4,14 @@ Moving away from direct StarCraft archetypes toward three distinct mind/body phi
 
 ## Roster at a Glance
 
-| Faction (Short) | Mind Model | Silhouette & Visual Feel | Unique Material | Macro Style |
-| :--- | :--- | :--- | :--- | :--- |
-| **Terrophage** (`phage`) | Hive mind of **many organisms** (living plague) | Plant/fungal footholds blooming into fleshy monsters | **Meat** | Wants to **become the map**: floods fastest via creep network; consumes life & re-absorbs |
-| **The Rigs** (`rig`) | **Individuals** reporting to **The Firm** | Boxy, industrial armor, rigs, cranes & vehicles | **Metals** (wider variety) | Wants to **mine the map**: permanent sites, Factorio-style logistics, defenses & transport vehicles |
-| **Monolith** (`mono`) | **One mind, many bodies** (AI / cosmic horror) | Liquid metal / chrome nanobot pools & shifting forms | **Smart Mass** (consumes non-life) | Wants to **empty the map and leave**: nomadic pools, zero factories, mind-level upgrades |
-| **The Prototypes** (`proto`) | Tutorial / greybox testbed | Simple color-coded geometric shapes | *(shared baseline)* | Clean onboarding faction (potential scrappy 4th faction later) |
+| Faction (Short) | Mind Model | Core Currency | Resource Philosophy | Evac Mechanic | Macro Style |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Terrophage** (`phage`) | Hive mind of **many organisms** (living plague) | **Sludge / Slurry** | **Digests / un-refines** everything into slurry (highest yield from **Meat** / corpses) | Deploys as a **Creep Heart** (drifts to creep centroid); on evac, merged units/buildings sink into creep, creep withdraws into the Heart, and the Heart **lumbers to the exit** escorted by un-merged units | Wants to **become the map**: floods fastest via living terrain; protect the Creep Heart |
+| **The Rigs** (`rig`) | **Individuals** reporting to **The Firm** | **Cash / Credits** | **Zero refining** — hauls & sells raw materials wholesale to The Firm (best payout on **Metals / Crystal**) | Calls armored **Freight / Cash Truck** from Evac (small dispatch fee), loads up, escorts back out | Wants to **mine the map**: permanent sites, Factorio-style logistics, defenses & transport vehicles |
+| **Monolith** (`mono`) | **One mind, many bodies** (AI / cosmic horror) | **Smart Mass** | **Refines** non-life into its perceived ultimate liquid metal (best yield from **Crystal / Metals**) | Splits & fuses liquid-metal pools holding the exact Mass to save and marches those forms out | Wants to **empty the map and leave**: nomadic pools, zero factories, mind-level upgrades |
+| **The Prototypes** (`proto`) | Tutorial / greybox testbed | **Crystal** *(baseline)* | Simple baseline RTS economy | Standard unit retreat through Evac tile | Clean onboarding faction (potential scrappy 4th faction later) |
+
+> **Shared Economy Design Principle:** Every faction converts raw map resources (`Crystal`, `Meat`, `Metals`) into **one core currency** (`Slurry`, `Cash`, `Mass`) used for both units and tech tree unlocks. This avoids single-resource soft-locks and unit-variant bloat while preserving strong biome/target asymmetry through **conversion efficiency** and **evacuation mechanics**.
 
 ## Terrophage (`phage`)
 - Plant/insectoid ecology rather than pure sci-fi bugs: living terrain (rename "creep" later — TBD) doubles as territory/economy connectors, and new unlocks/structures bloom like flowers.

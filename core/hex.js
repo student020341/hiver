@@ -64,6 +64,43 @@ export function hexDistance(q1, r1, q2, r2) {
   return (Math.abs(dq) + Math.abs(dq + dr) + Math.abs(dr)) * 0.5;
 }
 
+// Round fractional cube coordinates (fq, fr, fs) to the nearest valid integer axial hex [q, r].
+function cubeRound(fq, fr, fs) {
+  let rq = Math.round(fq);
+  let rr = Math.round(fr);
+  const rs = Math.round(fs);
+  const qDiff = Math.abs(rq - fq);
+  const rDiff = Math.abs(rr - fr);
+  const sDiff = Math.abs(rs - fs);
+  if (qDiff > rDiff && qDiff > sDiff) {
+    rq = -rr - rs;
+  } else if (rDiff > sDiff) {
+    rr = -rq - rs;
+  }
+  return [rq, rr];
+}
+
+// Return the ordered array of axial [q, r] hex cells along the segment from (q0, r0) to (q1, r1).
+export function hexLine(q0, r0, q1, r1) {
+  const n = Math.round(hexDistance(q0, r0, q1, r1));
+  if (n === 0) return [[q0, r0]];
+  const s0 = -q0 - r0;
+  const s1 = -q1 - r1;
+  // Tiny epsilon nudges exact edge midpoints consistently onto one side of the hex boundary.
+  const epsQ = 1e-6;
+  const epsR = 2e-6;
+  const epsS = -3e-6;
+  const out = new Array(n + 1);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const fq = q0 + epsQ + (q1 - q0) * t;
+    const fr = r0 + epsR + (r1 - r0) * t;
+    const fs = s0 + epsS + (s1 - s0) * t;
+    out[i] = cubeRound(fq, fr, fs);
+  }
+  return out;
+}
+
 // Return the 6 adjacent axial coordinates around (q, r).
 export function hexNeighbors(q, r) {
   return HEX_DIRS.map(([dq, dr]) => [q + dq, r + dr]);

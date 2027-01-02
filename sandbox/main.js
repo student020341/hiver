@@ -3,6 +3,8 @@
 import { validateMap } from '../core/map.js';
 import { createTxLog, clearTxLog, formatTxLog } from '../core/txlog.js';
 import { mountSteeringScene } from './scenes/steering-test.js';
+import { mountProtoLogisticsScene } from './scenes/proto-logistics.js';
+import { mountProtoCombatDecayScene } from './scenes/proto-combat-decay.js';
 
 const REGISTRY_URL = './scenarios/index.json';
 const SCENARIO_ID_RE = /^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i;
@@ -236,6 +238,56 @@ async function renderRunner(rawId) {
       });
     } catch (err) {
       showFallbackPreview(raw, `Failed to start Steering scene: ${err.message}`);
+    }
+    return;
+  }
+
+  if (validated.map.scene === 'proto-logistics') {
+    el.runnerView.classList.add('hidden');
+    el.sceneHost.classList.remove('hidden');
+    try {
+      const [scout, base, mineral, loose] = await Promise.all([
+        fetchJson('../assets/proto/scout.json'),
+        fetchJson('../assets/proto/base.json'),
+        fetchJson('../assets/world/mineral.json'),
+        fetchJson('../assets/world/loose.json'),
+      ]);
+      activeScene = await mountProtoLogisticsScene({
+        container: el.sceneHost,
+        map: validated.map,
+        assets: { scout, base, mineral, loose },
+        ports: {
+          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
+        },
+      });
+    } catch (err) {
+      showFallbackPreview(raw, `Failed to start Proto Logistics scene: ${err.message}`);
+    }
+    return;
+  }
+
+  if (validated.map.scene === 'proto-combat-decay') {
+    el.runnerView.classList.add('hidden');
+    el.sceneHost.classList.remove('hidden');
+    try {
+      const [scout, combatant, base, deer, mineral, loose] = await Promise.all([
+        fetchJson('../assets/proto/scout.json'),
+        fetchJson('../assets/proto/combatant.json'),
+        fetchJson('../assets/proto/base.json'),
+        fetchJson('../assets/world/deer.json'),
+        fetchJson('../assets/world/mineral.json'),
+        fetchJson('../assets/world/loose.json'),
+      ]);
+      activeScene = await mountProtoCombatDecayScene({
+        container: el.sceneHost,
+        map: validated.map,
+        assets: { scout, combatant, base, deer, mineral, loose },
+        ports: {
+          onStatus: (msg) => { el.scenarioStatus.textContent = msg; },
+        },
+      });
+    } catch (err) {
+      showFallbackPreview(raw, `Failed to start Proto Combat & Decay scene: ${err.message}`);
     }
     return;
   }

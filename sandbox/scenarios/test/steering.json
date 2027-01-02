@@ -1,14 +1,18 @@
 {
   "id": "test/steering",
   "scene": "steering",
-  "title": "Steering & Clearance Test",
+  "title": "Steering & Flow Field Test",
   "status": "playable",
-  "description": "18 proto Scouts funnel through a 2-Base corridor.",
+  "description": "Shared cached hex flow fields & swarm stress test through a 2-Base corridor with flanking rocks.",
   "biome": "grassy",
-  "disk": { "radius": 5, "terrain": "ground" },
+  "disk": { "radius": 8, "terrain": "ground" },
   "overrides": [
     { "q": -1, "r": 0, "terrain": "pad" },
-    { "q": 1, "r": 0, "terrain": "pad" }
+    { "q": 1, "r": 0, "terrain": "pad" },
+    { "q": -4, "r": 0, "terrain": "rock" },
+    { "q": -5, "r": 0, "terrain": "rock" },
+    { "q": 4, "r": 0, "terrain": "rock" },
+    { "q": 5, "r": 0, "terrain": "rock" }
   ],
   "zones": [],
   "entities": [],
